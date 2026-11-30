@@ -887,6 +887,12 @@ function chips(cur,act,all){
 }
 const deadlinePassed=()=>S.settings.deadline&&Date.now()>Date.parse(S.settings.deadline);
 const notOpenYet=()=>!!S.settings.applyStart&&Date.now()<Date.parse(S.settings.applyStart);
+const inChange=()=>{const a=Date.parse(S.settings.changeStart||''),b=Date.parse(S.settings.changeEnd||'');return isFinite(a)&&isFinite(b)&&Date.now()>=a&&Date.now()<=b};
+const changeTxt=()=>{const a=S.settings.changeStart,b=S.settings.changeEnd;return a&&b?`${fmtDT(Date.parse(a))} ~ ${fmtDT(Date.parse(b))}`:''};
+// 참가팀 선생님이 지금 명단을 고칠 수 있나: 신청 기간 중이거나 변경 기간 중
+const teamCanEdit=()=>ui.admin||inChange()||(!notOpenYet()&&!deadlinePassed());
+// 신청 마감 후(변경 기간 포함)에는 학교명·종별을 못 바꾸고 신청 취소도 못 함 → 대진표가 바뀌지 않음
+const teamLocked=()=>!ui.admin&&deadlinePassed();
 const periodTxt=()=>{const a=S.settings.applyStart,b=S.settings.deadline;return a||b?`${a?fmtDT(Date.parse(a)):''} ~ ${b?fmtDT(Date.parse(b)):''}`:''};
 const divClosed=d=>!!S.brackets[d];
 function topBanners(){
@@ -901,7 +907,7 @@ function adminHint(what){return ui.admin?'':`<div class="hint only-desk"><span>$
 function vStatus(){
   const teams=S.teams.filter(t=>t.div===ui.div).sort((a,b)=>a.created-b.created);
   const br=S.brackets[ui.div];
-  const state=br?(br.confirmed?'<span class="pill ok">대진 확정</span>':'<span class="pill draft">대진 임시</span>'):(deadlinePassed()?'<span class="pill wait">신청 마감</span>':notOpenYet()?'<span class="pill wait">신청 전</span>':'<span class="pill ok">신청 받는 중</span>');
+  const state=br?(br.confirmed?'<span class="pill ok">대진 확정</span>':'<span class="pill draft">대진 임시</span>'):(inChange()?'<span class="pill ok">명단 변경 기간</span>':deadlinePassed()?'<span class="pill wait">신청 마감</span>':notOpenYet()?'<span class="pill wait">신청 전</span>':'<span class="pill ok">신청 받는 중</span>');
   const first=br?Math.min(...br.matches.filter(m=>!m.wo&&!m.dead).map(m=>m.est)):null;
   const items=teams.map((t,i)=>`<div class="sch"><span class="i">${i+1}</span><b>${esc(t.school)}</b><span class="n">${t.players.length}명</span></div>`).join('');
   return topBanners()+`<section class="panel">
@@ -930,8 +936,8 @@ function formHtml(t0,pre){
   const opts=DIVS.map(([k,nm])=>`<option value="${k}"${k===div?' selected':''}${!edit&&divClosed(k)&&k!==div?' disabled':''}>${nm}${divClosed(k)?' (대진 확정, 신청 불가)':''}</option>`).join('');
   return `${edit?`<div class="xl-box"><div><b>엑셀 신청서에서 명단 불러오기</b><p class="sub" style="margin:0">작성한 참가신청서(.xls, .xlsx)를 고르면 ${DN[t0.div]} 시트의 학교·감독·선수 명단으로 아래 칸을 채워요. 확인 후 [수정 저장]을 눌러야 반영됩니다.</p></div><label class="btn small">파일 고르기<input type="file" id="xl-edit" accept=".xls,.xlsx" hidden></label></div>`:''}${pre?prefillNote(pre,edit):''}<form class="grid" id="apply-form" data-edit="${edit?t0.id:''}">
     <div class="fields">
-      <label class="f">종별<select id="f-div"${edit&&divClosed(t0.div)?' disabled':''}>${opts}</select></label>
-      <label class="f">학교명<input type="text" id="f-school" autocomplete="off" maxlength="30" placeholder="예: 한빛중학교" value="${esc(t?.school)}" required></label>
+      <label class="f">종별<select id="f-div"${edit&&(divClosed(t0.div)||teamLocked())?' disabled':''}>${opts}</select></label>
+      <label class="f">학교명<input type="text" id="f-school" autocomplete="off" maxlength="30" placeholder="예: 한빛중학교" value="${esc(t?.school)}" required${edit&&teamLocked()?' readonly style="background:var(--line)"':''}></label>
       <label class="f">담당 교사<input type="text" id="f-teacher" autocomplete="off" maxlength="20" value="${esc(t?.teacher)}" required></label>
       <label class="f">연락처<input type="tel" id="f-phone" maxlength="20" placeholder="010-0000-0000" value="${esc(t?.phone)}" required></label>
     </div>
@@ -957,7 +963,8 @@ function vApply(){
     return topBanners()+`<section class="panel" style="max-width:480px"><h2>참가 신청</h2><p class="sub">참가 신청은 대회 안내 공문에 적힌 <b>신청 코드</b>를 입력해야 열려요.</p>${formsHtml()}
       <form class="grid" id="code-form"><label class="f">신청 코드<input type="password" id="c-code" autocomplete="off"></label><p class="err" id="c-err">${locked?'여러 번 틀려 1분 동안 잠겼어요.':''}</p><div><button class="btn primary"${locked?' disabled':''}>확인</button></div></form>
       <p class="sub">이미 신청했다면 <button class="btn small" data-act="tab" data-k="mine">신청 확인</button>에서 명단을 보고 고칠 수 있어요.</p></section>`}
-  if(deadlinePassed()&&!ui.admin)return topBanners()+`<section class="panel"><h2>참가 신청</h2>${formsHtml()}<div class="empty">신청이 마감되었어요.${periodTxt()?`<br>신청 기간: ${periodTxt()}`:''}<br>문의는 대회 관리자에게 해 주세요.</div></section>`;
+  if(deadlinePassed()&&!ui.admin&&inChange())return topBanners()+`<section class="panel"><h2>참가 신청</h2><div class="empty"><b>지금은 참가신청 변경 기간이에요.</b><br>변경 기간: ${changeTxt()}<br>새 참가 신청은 받지 않아요. 이미 신청한 팀은 <b>신청 확인</b>에서 선수 명단을 바꿀 수 있어요.<br><br><button class="btn primary" data-act="go-mine">신청 확인으로 가기</button></div></section>`;
+  if(deadlinePassed()&&!ui.admin)return topBanners()+`<section class="panel"><h2>참가 신청</h2>${formsHtml()}<div class="empty">신청이 마감되었어요.${changeTxt()&&Date.now()<Date.parse(S.settings.changeStart)?`<br>명단 변경 기간: ${changeTxt()}`:''}${periodTxt()?`<br>신청 기간: ${periodTxt()}`:''}<br>문의는 대회 관리자에게 해 주세요.</div></section>`;
   if(notOpenYet()&&!ui.admin)return topBanners()+`<section class="panel"><h2>참가 신청</h2>${formsHtml()}<div class="empty">아직 신청 기간이 아니에요.<br><b>신청 기간: ${periodTxt()}</b><br>위 서식을 미리 받아 작성해 두세요.</div></section>`;
   return topBanners()+importHtml()+`<section class="panel"><div class="sec-head"><div><h2>직접 입력해서 신청</h2><p class="sub">회원가입 없이 신청합니다. 정한 비밀번호로 나중에 명단을 확인하고 고칠 수 있어요.</p></div></div>${formHtml(null,ui.prefill)}</section>`;
 }
@@ -1244,7 +1251,7 @@ function vMine(){
     if(!t){ui.mineId=null;return vMine()}
     if(ui.editId)return topBanners()+`<section class="panel"><h2>${esc(t.school)} 신청 수정</h2>${formHtml(t,ui.editPre)}</section>`;
     return topBanners()+`<section class="panel"><div class="sec-head"><div><h2>${esc(t.school)}</h2><p class="sub">이 화면을 닫으면 다시 비밀번호를 입력해야 해요.</p></div>
-      <div class="row"><button class="btn primary" data-act="xl-team" data-id="${t.id}">엑셀 다운로드</button><button class="btn" data-act="mine-edit">수정하기</button><button class="btn warn" data-act="mine-del">신청 취소</button><button class="btn" data-act="mine-out">닫기</button></div></div>${rosterHtml(t)}</section>`;
+      <div class="row"><button class="btn primary" data-act="xl-team" data-id="${t.id}">엑셀 다운로드</button>${teamCanEdit()?`<button class="btn" data-act="mine-edit">${teamLocked()?'선수 명단 변경':'수정하기'}</button>`:''}${teamLocked()?'':'<button class="btn warn" data-act="mine-del">신청 취소</button>'}<button class="btn" data-act="mine-out">닫기</button></div>${ui.admin?'':teamCanEdit()?(teamLocked()?`<div class="banner" style="margin-top:8px">📝 명단 변경 기간이에요 (${changeTxt()}). 선수·담당 교사·연락처만 바꿀 수 있고, 학교명·종별 변경과 신청 취소는 안 돼요.</div>`:''):`<div class="banner" style="margin-top:8px">🔒 지금은 명단을 바꿀 수 없어요.${changeTxt()&&Date.now()<Date.parse(S.settings.changeStart)?` 명단 변경 기간: ${changeTxt()}`:''} 꼭 필요하면 관리자에게 연락하세요.</div>`}</div>${rosterHtml(t)}</section>`;
   }
   const locked=Date.now()<ui.lockUntil;
   return topBanners()+`<section class="panel"><div class="sec-head"><div><h2>신청 확인</h2><p class="sub">종별과 학교를 고르고, 신청할 때 정한 비밀번호를 입력하세요. 명단을 확인한 뒤 엑셀로 내려받을 수 있어요.</p></div></div>
@@ -1571,6 +1578,8 @@ function vAdmin(){
       <label class="f span2">대회 이름<input type="text" id="s-title" maxlength="60" value="${esc(st.title)}"></label>
       <label class="f">신청 시작<input type="datetime-local" id="s-start" value="${esc(st.applyStart||'')}"></label>
       <label class="f">신청 마감<input type="datetime-local" id="s-deadline" value="${esc(st.deadline)}"></label>
+      <label class="f">명단 변경 시작<input type="datetime-local" id="s-cstart" value="${esc(st.changeStart||'')}"></label>
+      <label class="f">명단 변경 마감<input type="datetime-local" id="s-cend" value="${esc(st.changeEnd||'')}"></label>
       <label class="f">경기 방식<select id="s-bestof"><option value="3"${st.bestOf==3?' selected':''}>3세트 2선승</option><option value="5"${st.bestOf==5?' selected':''}>5세트 3선승</option></select></label>
       <label class="f span-all">공지 (모든 화면 위에 표시)<textarea id="s-notice" maxlength="400" style="min-height:56px">${esc(st.notice)}</textarea></label>
       <label class="f span-all">참가신청서 서식 파일 (GitHub에 올린 파일 이름 · 한 줄에 하나 · 예: <code>참가신청서 | 신청서.xls</code>)<textarea id="s-forms" maxlength="600" style="min-height:44px" placeholder="참가신청서 | 신청서.xls">${esc(st.forms||'')}</textarea></label>
@@ -1802,10 +1811,11 @@ const ACT={
   'confirm-ok':()=>{const f=confirmFn;confirmFn=null;closeModal();f&&f()},
   'prow-add':()=>{const box=$('#prows');const n=$$('.prow',box).length;if(n>=PMAX){toast(`최대 ${PMAX}명까지 입력할 수 있어요`);return}box.insertAdjacentHTML('beforeend',prow($('#f-div').value,null,n));renumber()},
   'prow-del':t=>{const r=t.closest('.prow');r.querySelector('.p-name').value='';r.querySelector('.p-num').value='';r.querySelector('.p-grade').selectedIndex=0},
-  'mine-edit':()=>{ui.editId=ui.mineId;ui.editPre=null;render()},
+  'go-mine':()=>go('mine'),
+  'mine-edit':()=>{if(!teamCanEdit()){toast('지금은 명단을 바꿀 수 없어요.');return}ui.editId=ui.mineId;ui.editPre=null;render()},
   'edit-cancel':()=>{ui.editId=null;ui.editPre=null;render()},
   'mine-out':()=>{ui.mineId=null;ui.editId=null;render()},
-  'mine-del':()=>{const t=S.teams.find(x=>x.id===ui.mineId);if(divClosed(t.div)){toast('대진표가 만들어져 취소할 수 없어요. 관리자에게 연락하세요.');return}
+  'mine-del':()=>{const t=S.teams.find(x=>x.id===ui.mineId);if(teamLocked()){toast('신청이 마감되어 취소할 수 없어요. 관리자에게 연락하세요.');return}if(divClosed(t.div)){toast('대진표가 만들어져 취소할 수 없어요. 관리자에게 연락하세요.');return}
     if(SERVER&&!ui.admin){askConfirm(`${esc(t.school)}의 신청을 취소할까요? 명단도 함께 지워집니다.`,'신청 취소',async()=>{try{await api('teamDelete',{id:t.id,pw:ui.minePw})}catch(x){toast(x.message);return}ui.mineId=null;ui.mineFull=null;ui.minePw=null;toast('신청을 취소했어요');await pollNow();render()});return}
     askConfirm(`${esc(t.school)}의 신청을 취소할까요? 명단도 함께 지워집니다.`,'신청 취소',()=>{S.teams=S.teams.filter(x=>x.id!==t.id);ui.mineId=null;save();toast('신청을 취소했어요');render()})},
   'gen-open':()=>openGen(false),
@@ -2008,7 +2018,12 @@ document.addEventListener('submit',async e=>{
     if(await hashPw($('#r-code').value.trim(),S.settings.refSalt)!==S.settings.refHash){ui.fails++;if(ui.fails>=5){ui.lockUntil=Date.now()+60000;ui.fails=0;render();return}err.textContent=`비밀번호가 맞지 않아요. (${ui.fails}/5)`;return}
     ui.fails=0;ui.refOk=true;render();return}
   if(f.id==='unav-form')return submitUnav(f);
-  if(f.id==='set-form'){const s=S.settings;s.title=$('#s-title').value.trim()||s.title;s.notice=$('#s-notice').value.trim();s.forms=$('#s-forms').value.trim();s.applyStart=$('#s-start').value;s.deadline=$('#s-deadline').value;if(s.applyStart&&s.deadline&&Date.parse(s.applyStart)>=Date.parse(s.deadline)){toast('신청 시작이 마감보다 늦어요. 날짜를 확인하세요.');return}s.bestOf=Number($('#s-bestof').value);
+  if(f.id==='set-form'){const s=S.settings;{const a=$('#s-start').value,d=$('#s-deadline').value,cs=$('#s-cstart').value,ce=$('#s-cend').value,P=Date.parse;
+    if(a&&d&&P(a)>=P(d)){toast('신청 시작이 마감보다 늦어요. 날짜를 확인하세요.');return}
+    if((cs&&!ce)||(!cs&&ce)){toast('명단 변경 기간은 시작과 마감을 둘 다 넣어 주세요.');return}
+    if(cs&&ce&&P(cs)>=P(ce)){toast('명단 변경 시작이 마감보다 늦어요.');return}
+    if(cs&&d&&P(cs)<P(d)){toast('명단 변경 기간은 신청 마감 뒤로 정해 주세요.');return}
+    s.changeStart=cs;s.changeEnd=ce}s.title=$('#s-title').value.trim()||s.title;s.notice=$('#s-notice').value.trim();s.forms=$('#s-forms').value.trim();s.applyStart=$('#s-start').value;s.deadline=$('#s-deadline').value;if(s.applyStart&&s.deadline&&Date.parse(s.applyStart)>=Date.parse(s.deadline)){toast('신청 시작이 마감보다 늦어요. 날짜를 확인하세요.');return}s.bestOf=Number($('#s-bestof').value);
     {const n=id=>Math.max(0,Number($(id).value)||0),pts=n('#s-pts')||21,cap=n('#s-cap'),fpts=n('#s-fpts')||15,fcap=n('#s-fcap');if((cap&&cap<=pts)||(fcap&&fcap<=fpts)){toast('듀스 최대 점수는 세트 점수보다 커야 해요');return}s.rules={pts,cap,fpts,fcap}}s.avoidOwnSchool=$('#s-own').checked;s.showHelp=$('#s-help').checked;s.autoStart=$('#s-auto').checked;
     if(SERVER){const sec={};const nc=$('#s-code').value.trim(),rc=$('#s-rcode').value.trim(),ap=$('#s-apw').value;
       if(nc){if(nc.length<4){toast('신청 코드는 4자 이상으로 정해 주세요');return}sec.applyCode=nc}else if($('#s-code-off')&&$('#s-code-off').checked)sec.applyCode='';
@@ -2066,8 +2081,10 @@ async function submitImport(f){
 async function submitApply(f){
   const err=$('#f-err'),editId=f.dataset.edit;
   const old=editId?S.teams.find(t=>t.id===editId):null;
-  const div=old&&divClosed(old.div)?old.div:$('#f-div').value;
-  const school=$('#f-school').value.trim(),teacher=$('#f-teacher').value.trim(),phone=$('#f-phone').value.trim(),pw=$('#f-pw').value,pw2=$('#f-pw2').value;
+  if(old&&!teamCanEdit())return void(err.textContent='지금은 명단을 바꿀 수 없어요.');
+  const lock=old&&teamLocked();
+  const div=old&&(divClosed(old.div)||lock)?old.div:$('#f-div').value;
+  const school=lock?old.school:$('#f-school').value.trim(),teacher=$('#f-teacher').value.trim(),phone=$('#f-phone').value.trim(),pw=$('#f-pw').value,pw2=$('#f-pw2').value;
   const players=$$('.prow',f).map(r=>({name:r.querySelector('.p-name').value.trim(),grade:r.querySelector('.p-grade').value,num:r.querySelector('.p-num').value.trim()})).filter(p=>p.name);
   const fail=m=>{err.textContent=m;err.scrollIntoView({block:'center',behavior:'smooth'})};
   if(!school||!teacher||!phone)return fail('학교명, 담당 교사, 연락처를 모두 입력하세요.');
