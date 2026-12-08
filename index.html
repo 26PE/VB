@@ -84,6 +84,7 @@ h3{font-size:16px;margin:0;font-weight:800}
 .imp-pw{grid-template-columns:1fr 1fr!important;gap:8px}
 .cs-list{margin:6px 0;padding-left:18px;font-size:13px;line-height:1.5}.cs-list li{margin:1px 0}
 .cs-pick{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px;font-weight:700}.cs-pick label{display:flex;align-items:center;gap:5px;cursor:pointer}.cs-pick input{width:18px;height:18px;margin:0}
+.tday{font-size:13.5px;margin:2px 0 4px}
 .draw-pool{margin-top:12px;padding:10px 12px;border:2px dashed var(--ball);border-radius:12px;background:var(--ball-soft)}
 .dp-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px}.dp-head span{font-size:13px;color:var(--muted);white-space:nowrap}
 .dp-help{margin:4px 0 8px;font-size:13px}.dp-list{display:flex;flex-wrap:wrap;gap:6px}.dp-team{padding:6px 10px;font-size:14px;font-weight:700;background:var(--surface)}
@@ -642,7 +643,9 @@ const roleN=k=>(S.settings.roles.find(r=>r.k===k)||{n:k}).n;
 /* ---------- bracket logic ---------- */
 const byId=(br,id)=>id?br.matches.find(m=>m.id===id)||null:null;
 // 화면에 보일 때만 공통 글자를 줄임: 중학교 → 중, 고등학교 → 고 (저장된 학교명과 엑셀은 그대로)
-const shortSchool=(name,div)=>{name=String(name||'');return div&&div[0]==='M'?name.replace(/중학교$/,'중').replace(/학교$/,''):div&&div[0]==='H'?name.replace(/고등학교$/,'고'):name};
+const shortSchool=(name,div)=>{name=String(name||'');
+  name=div&&div[0]==='M'?name.replace(/중학교$/,'중').replace(/학교$/,''):div&&div[0]==='H'?name.replace(/고등학교$/,'고'):name;
+  return name.replace(/여자(중|고)$/,'여$1').replace(/대학교사범대학부설(고|중)$/,'사대부$1')};
 const teamFull=id=>{const t=S.teams.find(x=>x.id===id);return t?t.school:'기권'};
 const teamName=id=>{const t=S.teams.find(x=>x.id===id);return t?shortSchool(t.school,t.div):'기권'};
 const alive=id=>S.teams.some(t=>t.id===id);
@@ -744,15 +747,33 @@ function autoStartNext(){
 function anyStarted(){return Object.values(S.brackets).some(br=>br.matches.some(started))}
 function renumber(br){br.matches.slice().sort((a,b)=>(a.est-b.est)||(COURTS.indexOf(a.court)-COURTS.indexOf(b.court))).forEach((m,i)=>m.no=i+1)}
 // 처음부터 일정을 짬: 결승에서 먼 경기부터, 종별을 번갈아 가며, 먼저 비는 코트에 넣음
+// 일정 짜기 규칙
+// · 날짜가 2일 이상이면 중학교(여중·남중)는 1일차, 고등학교(여고·남고)는 2일차
+// · 코트: 여중·여고 = 1코트, 남중·남고 = 2코트 (기본)
+// · 한 종별이 그날 경기를 모두 마치면, 그 코트를 다른 종별이 이어서 씀
+function homeCourt(d){return COURTS[d==='MM'||d==='HM'?1:0]||COURTS[0]}
+function levelDay(d,W){return W.length>=2&&d[0]==='H'?1:0}
 function buildPlan(){
-  const W=dayWin(),avg=schedCfg().avg*60000,gap=(schedCfg().gap||0)*60000,start0=W.length?W[0].s:Date.now();
-  const seq={},free={},end={};COURTS.forEach(c=>{seq[c]=[];free[c]=start0});
-  const PL=prioList(),split=W.length>1&&W.some(w=>w.e===Infinity),per=Math.ceil(PL.length/Math.max(1,W.length)),dayOf={};
-  PL.forEach((x,i)=>{if(split)dayOf[x.d+':'+x.m.id]=Math.min(W.length-1,Math.floor(i/per))});
-  for(const x of PL){let dep=start0;for(const f of[x.m.fa,x.m.fb])if(f&&end[f]!=null)dep=Math.max(dep,end[f]+gap);
-    const dk=dayOf[x.d+':'+x.m.id];if(dk!=null)dep=Math.max(dep,W[dk].s);
-    let best=null;for(const c of COURTS){let st=fitSlot(Math.max(free[c],dep),avg,W);const w=W.find(w=>w.ls!=null&&st<w.ls&&st+avg>w.ls);if(w)st=fitSlot(w.le,avg,W);if(!best||st<best.st)best={c,st}}
-    seq[best.c].push(x.d+':'+x.m.id);end[x.m.id]=best.st+avg;free[best.c]=best.st+avg+gap}
+  const W=dayWin(),avg=schedCfg().avg*60000,gap=(schedCfg().gap||0)*60000;
+  const seq={},free={},end={},dayOf={},stOf={};COURTS.forEach(c=>seq[c]=[]);
+  const rest=prioList(),left={};for(const x of rest)left[x.d]=(left[x.d]||0)+1;
+  const dayS=dk=>dk!=null&&W[dk]?W[dk].s:(W.length?W[0].s:Date.now());
+  const F=dk=>{const k=dk||0;if(!free[k]){free[k]={};COURTS.forEach(c=>free[k][c]=dayS(dk))}return free[k]};
+  const fit=(t)=>{let st=fitSlot(t,avg,W);const w=W.find(w=>w.ls!=null&&st<w.ls&&st+avg>w.ls);if(w)st=fitSlot(w.le,avg,W);return st};
+  // 시작할 수 있는 경기 중 가장 빨리 시작할 수 있는 경기부터 차례로 코트에 넣음
+  while(rest.length){let best=null;
+    for(let i=0;i<rest.length;i++){const x=rest[i],fs=[x.m.fa,x.m.fb].filter(Boolean);if(fs.some(f=>end[f]==null))continue;
+      const dk=W.length?levelDay(x.d,W):null,fr=F(dk);let dep=dayS(dk);for(const f of fs)dep=Math.max(dep,end[f]+gap);
+      const home=homeCourt(x.d);let c=home,st=fit(Math.max(fr[home],dep));
+      for(const o of COURTS){if(o===home)continue;
+        // 그 코트의 주인 종별(같은 날)이 남은 경기를 다 끝냈을 때만 빌려 씀
+        if(DIVS.some(([dd])=>homeCourt(dd)===o&&(W.length?levelDay(dd,W):0)===(dk||0)&&left[dd]>0))continue;
+        const s2=fit(Math.max(fr[o],dep));if(s2<st){c=o;st=s2}}
+      if(!best||st<best.st)best={i,x,c,st,dk}}
+    if(!best)break;
+    const {x,c,st,dk}=best,k=x.d+':'+x.m.id;rest.splice(best.i,1);left[x.d]--;
+    dayOf[k]=dk;seq[c].push(k);stOf[k]=st;end[x.m.id]=st+avg;F(dk)[c]=st+avg+gap}
+  for(const x of rest){const k=x.d+':'+x.m.id;seq[homeCourt(x.d)].push(k)}
   S.plan={seq,day:dayOf};scheduleAll();
   for(const br of Object.values(S.brackets)){renumber(br);br.matches.forEach(m=>m.plan=m.est)}
 }
@@ -902,9 +923,9 @@ const notOpenYet=()=>!!S.settings.applyStart&&Date.now()<Date.parse(S.settings.a
 const inChange=()=>{const a=Date.parse(S.settings.changeStart||''),b=Date.parse(S.settings.changeEnd||'');return isFinite(a)&&isFinite(b)&&Date.now()>=a&&Date.now()<=b};
 const changeTxt=()=>{const a=S.settings.changeStart,b=S.settings.changeEnd;return a&&b?`${fmtDT(Date.parse(a))} ~ ${fmtDT(Date.parse(b))}`:''};
 // 참가팀 선생님이 지금 명단을 고칠 수 있나: 신청 기간 중이거나 변경 기간 중
-const teamCanEdit=()=>ui.admin||inChange()||(!notOpenYet()&&!deadlinePassed());
+const teamCanEdit=()=>ui.admin||inChange();   // 참가팀 명단 수정은 '명단 변경 기간'에만
 // 신청 마감 후(변경 기간 포함)에는 학교명·종별을 못 바꾸고 신청 취소도 못 함 → 대진표가 바뀌지 않음
-const teamLocked=()=>!ui.admin&&deadlinePassed();
+const teamLocked=()=>!ui.admin&&(deadlinePassed()||inChange());
 const periodTxt=()=>{const a=S.settings.applyStart,b=S.settings.deadline;return a||b?`${a?fmtDT(Date.parse(a)):''} ~ ${b?fmtDT(Date.parse(b)):''}`:''};
 const divClosed=d=>!!S.brackets[d];
 function topBanners(){
@@ -1263,7 +1284,7 @@ function vMine(){
     if(!t){ui.mineId=null;return vMine()}
     if(ui.editId)return topBanners()+`<section class="panel"><h2>${esc(t.school)} 신청 수정</h2>${formHtml(t,ui.editPre)}</section>`;
     return topBanners()+`<section class="panel"><div class="sec-head"><div><h2>${esc(t.school)}</h2><p class="sub">이 화면을 닫으면 다시 비밀번호를 입력해야 해요.</p></div>
-      <div class="row"><button class="btn primary" data-act="xl-team" data-id="${t.id}">엑셀 다운로드</button>${teamCanEdit()?`<button class="btn" data-act="mine-edit">${teamLocked()?'선수 명단 변경':'수정하기'}</button>`:''}${teamLocked()?'':'<button class="btn warn" data-act="mine-del">신청 취소</button>'}<button class="btn" data-act="mine-out">닫기</button></div>${ui.admin?'':teamCanEdit()?(teamLocked()?`<div class="banner" style="margin-top:8px">📝 명단 변경 기간이에요 (${changeTxt()}). 선수·담당 교사·연락처만 바꿀 수 있고, 학교명·종별 변경과 신청 취소는 안 돼요.</div>`:''):`<div class="banner" style="margin-top:8px">🔒 지금은 명단을 바꿀 수 없어요.${changeTxt()&&Date.now()<Date.parse(S.settings.changeStart)?` 명단 변경 기간: ${changeTxt()}`:''} 꼭 필요하면 관리자에게 연락하세요.</div>`}</div>${rosterHtml(t)}</section>`;
+      <div class="row"><button class="btn primary" data-act="xl-team" data-id="${t.id}">엑셀 다운로드</button>${teamCanEdit()?`<button class="btn" data-act="mine-edit">${teamLocked()?'명단 변경':'수정하기'}</button>`:''}${teamLocked()?'':'<button class="btn warn" data-act="mine-del">신청 취소</button>'}<button class="btn" data-act="mine-out">닫기</button></div></div>${ui.admin?'':teamCanEdit()?(teamLocked()?`<div class="banner" style="margin-top:8px">📝 명단 변경 기간이에요 (${changeTxt()}). 선수·담당 교사·연락처만 바꿀 수 있고, 학교명·종별 변경과 신청 취소는 안 돼요.</div>`:''):`<div class="banner" style="margin-top:8px">🔒 명단은 <b>명단 변경 기간</b>에만 바꿀 수 있어요.${changeTxt()?` 변경 기간: <b>${changeTxt()}</b>`:' 변경 기간은 관리자가 따로 안내해 드려요.'} 꼭 필요하면 관리자에게 연락하세요.</div>`}${rosterHtml(t)}</section>`;
   }
   const locked=Date.now()<ui.lockUntil;
   return topBanners()+`<section class="panel"><div class="sec-head"><div><h2>신청 확인</h2><p class="sub">종별과 학교를 고르고, 신청할 때 정한 비밀번호를 입력하세요. 명단을 확인한 뒤 엑셀로 내려받을 수 있어요.</p></div></div>
@@ -1340,15 +1361,17 @@ function bracketTHtml(br,div){
   const finX=s=>s==='a'?c0-FG/2-FW/2:c0+FG/2+FW/2;
   let lines='',boxes='',pills='',rail='';
   const SN={'1라운드':'1R','2라운드':'2R','준결승':'4강'};
-  for(let c=0;c<cols;c++){const nm=roundName(br,c<R?c:cols-1-c).split(' · ')[0].replace(/\s/g,'');rail+=`<div class="trail" style="top:${c*LH+TH/2}px">${esc(SN[nm]||nm)}</div>`}
+  const usedL=new Set(br.matches.map(m=>P[m.id].col));
+  for(let c=0;c<cols;c++){if(!usedL.has(c))continue;const nm=roundName(br,c<R?c:cols-1-c).split(' · ')[0].replace(/\s/g,'');rail+=`<div class="trail" style="top:${c*LH+TH/2}px">${esc(SN[nm]||nm)}</div>`}
   const box=(m,s,cx,y,w,fin)=>{const L=slotLabel(br,m,s),id=m[s],win=m.winner&&m.winner===id,lose=m.winner&&id&&!win;
     const md=medalOf(br,m,id);const pick=ui.swap&&ui.admin&&(m['t'+s]||!m['f'+s])&&!started(m);const sel=ui.sel&&ui.sel.mid===m.id&&ui.sel.side===s;
     const txt=L.tbd&&L.txt!=='기권'?'':(fin&&md?MEDAL[md].e+' ':'')+L.txt;
     const act=pick?` data-act="swap" data-mid="${m.id}" data-side="${s}" role="button" tabindex="0"`:!ui.swap?` data-act="open-m" data-div="${div}" data-mid="${m.id}" role="button" tabindex="0"`:'';
     const fl=ui.flash&&ui.flash.mid===m.id&&ui.flash.side===s;
     return `<div class="tbx${fl?' flash':''}${win?' win':''}${lose?' lose':''}${md?' md-'+md:''}${L.tbd?' tbd':''}${fin?' fin':''}${pick?' pick':''}${sel?' sel':''}" style="left:${cx-w/2}px;top:${y}px;width:${w}px"${act} title="${esc(L.txt)}"><span class="nm">${esc(txt)}</span></div>`};
+  const dset=new Set(br.matches.filter(m=>!m.wo&&!m.dead&&m.est).map(m=>dayIdx(m.est))),oneDay=dset.size===1,TL=oneDay?fmtT:tLabel;
   const pill=(m,x,y)=>{const live=isLive(m),ci=Math.max(0,COURTS.indexOf(m.court))%2;
-    const t=m.wo&&!m.winner?'기권승':live?`<span class="dot" style="color:var(--live)"></span>${tLabel(m.actStart)}`:m.winner?tLabel(m.actEnd):tLabel(m.est);
+    const t=m.wo&&!m.winner?'기권승':live?`<span class="dot" style="color:var(--live)"></span>${TL(m.actStart)}`:m.winner?TL(m.actEnd):TL(m.est);
     const st=m.winner?' done':live?' live':isReady(m)?' ready':'';
     return `<div class="tpill c${ci}${st}" style="left:${x}px;top:${y}px"${ui.swap?'':` data-act="open-m" data-div="${div}" data-mid="${m.id}" role="button" tabindex="0"`} title="${m.no}경기 · ${esc(m.court)} · ${esc(roundName(br,m.r))}"><span class="vn">${m.no}</span>${t}</div>`};
   for(const m of br.matches){
@@ -1366,7 +1389,9 @@ function bracketTHtml(br,div){
     lines+=`<path class="ln${fin.winner?' win':''}" d="M${finX('a')+FW/2} ${y+TH/2}H${finX('b')-FW/2}"/>`;pills+=pill(fin,c0,y+TH/2)}
   const champ=podiumHtml(br);
   const legend=`<div class="vlegend tleg"><span><i class="sw c0"></i>1코트</span><span><i class="sw c1"></i>2코트</span><span><i class="sw" style="border:1.5px solid var(--live)"></i>경기 중</span><span><i class="sw" style="background:var(--ok-soft);border-color:var(--ok)"></i>이긴 학교</span><span>표 누르면 점수</span></div>`;
-  return champ+legend+`<div class="bracket-wrap vwrap"><div class="vb" style="width:${W}px;height:${H}px"><svg width="${W}" height="${H}" aria-hidden="true" style="position:absolute;inset:0;overflow:visible">${lines}</svg>${rail}${boxes}${pills}</div></div>`;
+  const di=oneDay?[...dset][0]:-1,dd=di>=0&&schedCfg().days[di];
+  const dayLine=oneDay&&dd?`<div class="tday">📅 <b>${di+1}일차</b> ${fmtD(Date.parse(dd+'T12:00'))} · 첫 경기 ${fmtT(Math.min(...br.matches.filter(m=>m.est&&!m.wo&&!m.dead).map(m=>m.est)))}</div>`:'';
+  return champ+dayLine+legend+`<div class="bracket-wrap vwrap"><div class="vb" style="width:${W}px;height:${H}px"><svg width="${W}" height="${H}" aria-hidden="true" style="position:absolute;inset:0;overflow:visible">${lines}</svg>${rail}${boxes}${pills}</div></div>`;
 }
 // 모바일: 위 절반은 아래로, 아래 절반은 위로 모여 가운데 결승
 function bracketVHtml(br,div){
