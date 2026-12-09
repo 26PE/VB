@@ -783,6 +783,13 @@ function replan(){
   scheduleAll();
   for(const br of Object.values(S.brackets)){if(!br.matches.some(started))renumber(br);br.matches.forEach(m=>{if(m.plan==null)m.plan=m.est})}
 }
+// 같은 코트·같은 날에서 바로 앞/뒤 경기 (서로 앞뒤로 이어진 경기거나 이미 시작한 경기는 제외)
+function seqInfo(d,m){const k=d+':'+m.id,arr=(S.plan&&S.plan.seq&&S.plan.seq[m.court])||[],i=arr.indexOf(k),day=x=>S.plan.day?S.plan.day[x]:null;
+  const look=j=>{const kk=arr[j];if(!kk)return null;const[dd,id]=kk.split(':'),br=S.brackets[dd],mm=br&&byId(br,id);if(!mm||mm.wo||mm.dead)return null;
+    if(String(day(kk))!==String(day(k))||mm.actStart)return {bad:1};if(mm.next===m.id||m.next===mm.id)return {bad:1};return{j,dd,mm}};
+  const step=dir=>{for(let j=i+dir;j>=0&&j<arr.length;j+=dir){const r=look(j);if(r===null)continue;return r.bad?null:r}return null};return{arr,i,prev:step(-1),next:step(1)}}
+function seqNeighbors(d,m){const x=seqInfo(d,m),lab=r=>r?`${DN[r.dd]} ${r.mm.no}경기 ${fmtT(r.mm.est)}`:'';return{prev:lab(x.prev),next:lab(x.next)}}
+function brNumber(br){br.matches.filter(m=>!m.wo&&!m.dead).sort((a,b)=>(a.est-b.est)||(COURTS.indexOf(a.court)-COURTS.indexOf(b.court))).forEach((m,i)=>m.no=i+1)}
 function moveCourt(d,m,c){
   if(m.court===c)return;const k=d+':'+m.id,seq=S.plan.seq;
   for(const x of COURTS)seq[x]=seq[x].filter(y=>y!==k);
@@ -1811,6 +1818,9 @@ function openMatch(div,mid){
     ${both?`<div style="display:grid;gap:6px">${sets}</div><p class="sub" style="margin:0">점수 규칙: ${rulesText()}. 세트가 끝날 때마다 끝난 세트까지 입력하고 [저장]을 누르세요. 한 팀이 ${Math.ceil(bo/2)}세트를 먼저 이기면 경기가 끝나고, 그 전까지는 경기 중으로 보여요.</p>`:'<p class="sub" style="margin:0">아직 두 팀이 정해지지 않았어요. 코트만 바꿀 수 있어요.</p>'}
     <div class="fields"><label class="f">실제 시작 시각<input type="time" id="x-start" value="${fmtT(defStart)}"></label><label class="f">종료 시각 (대회 당일이 아니면 직접 고쳐서 시험할 수 있어요)<input type="time" id="x-end" value="${fmtT(defEnd)}"></label>
       <label class="f">코트<select id="x-court">${COURTS.map(c=>`<option${c===m.court?' selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
+    ${ui.admin&&!m.actStart?(()=>{const nb=seqNeighbors(div,m);return `<div class="row" style="gap:6px;align-items:center"><span class="sub" style="margin:0">⏱ 같은 코트 순서</span>
+      <button class="btn small" data-act="x-order" data-dir="-1" data-div="${div}" data-mid="${mid}"${nb.prev?'':' disabled'}>◀ 앞 경기와 바꾸기${nb.prev?` (${nb.prev})`:''}</button>
+      <button class="btn small" data-act="x-order" data-dir="1" data-div="${div}" data-mid="${mid}"${nb.next?'':' disabled'}>뒤 경기와 바꾸기${nb.next?` (${nb.next})`:''} ▶</button></div>`})():''}
     ${officialsHtml(m)}
     <div class="row"><button class="btn small" data-act="refs-open" data-div="${div}" data-mid="${mid}" data-set="${Math.min(bo,(m.sets.length||0)+(m.winner?0:1))||1}">세트별 심판·운영 바꾸기</button><button class="btn small" data-act="refs-open" data-div="${div}" data-mid="${mid}" data-set="0">기본 배정 바꾸기</button></div>
     <p class="err" id="x-err"></p>
@@ -1922,6 +1932,10 @@ const ACT={
   'confirm-toggle':()=>{const br=S.brackets[ui.bdiv];br.confirmed=!br.confirmed;save();toast(br.confirmed?'대진표를 확정했어요':'확정을 해제했어요');render()},
   'br-del':()=>askConfirm(`${DN[ui.bdiv]} 대진표와 경기 결과, 심판 배정을 모두 지울까요?`,'삭제',()=>{delete S.brackets[ui.bdiv];ui.swap=false;replan();save();toast('대진표를 지웠어요');render()}),
   'open-m':t=>{if(ui.swap)return;openMatch(t.dataset.div,t.dataset.mid)},
+  'x-order':t=>{const d=t.dataset.div,br=S.brackets[d],m=byId(br,t.dataset.mid);if(!m||m.actStart){toast('이미 시작한 경기는 순서를 못 바꿔요');return}
+    const x=seqInfo(d,m),o=+t.dataset.dir<0?x.prev:x.next;if(!o){toast('바꿀 수 있는 경기가 없어요');return}
+    const a=x.arr;[a[x.i],a[o.j]]=[a[o.j],a[x.i]];scheduleAll();brNumber(br);if(o.dd!==d)brNumber(S.brackets[o.dd]);
+    save();toast(`${DN[d]} ${m.no}경기 → ${fmtT(m.est)} (${m.court})`);openMatch(d,m.id);render()},
   'x-meta':t=>{const br=S.brackets[t.dataset.div],m=br.matches.find(x=>x.id===t.dataset.mid);moveCourt(t.dataset.div,m,$('#x-court').value);save();closeModal();toast('저장했어요');render()},
   'x-start':t=>{const br=S.brackets[t.dataset.div],m=br.matches.find(x=>x.id===t.dataset.mid),court=$('#x-court').value;
     const busy=allMatches('all').find(x=>x.m!==m&&x.m.court===court&&isLive(x.m));
