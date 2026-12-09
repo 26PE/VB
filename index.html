@@ -1884,7 +1884,7 @@ const ACT={
     const pick=sl[Math.floor(Math.random()*sl.length)];pick.m['t'+pick.s]=tm.id;resolve(br);
     if(!emptySlots(br).length)br.drawn=true;
     ui.flash={mid:pick.m.id,side:pick.s};save();toast(`${shortSchool(tm.school,tm.div)} → ${pick.m.no}경기 자리`);render();
-    setTimeout(()=>{const e=document.querySelector('.tbx.flash');if(e)e.scrollIntoView({behavior:'smooth',block:'center'})},50);setTimeout(()=>{ui.flash=null;document.querySelectorAll('.tbx.flash').forEach(e=>e.classList.remove('flash'))},2600)},
+    setTimeout(()=>{ui.flash=null;document.querySelectorAll('.tbx.flash').forEach(e=>e.classList.remove('flash'))},2600)},
   'br-reset-open':()=>openModal(`<h3>대진표 초기화</h3><p class="sub" style="margin:0">초기화할 종별을 고르세요. 넣은 학교와 경기 결과, 심판 배정이 지워지고 <b>빈 대진표</b>로 돌아가요.</p>
     <div class="reset-pick"><button class="btn warn" data-act="br-reset-pick" data-k="all">전체</button>${DIVS.map(([k,n])=>`<button class="btn" data-act="br-reset-pick" data-k="${k}">${n} <span class="sub" style="margin:0">${S.teams.filter(t=>t.div===k).length}팀</span></button>`).join('')}</div>
     <div class="row" style="justify-content:flex-end"><button class="btn" data-act="close">닫기</button></div>`),
