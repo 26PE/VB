@@ -923,9 +923,11 @@ const notOpenYet=()=>!!S.settings.applyStart&&Date.now()<Date.parse(S.settings.a
 const inChange=()=>{const a=Date.parse(S.settings.changeStart||''),b=Date.parse(S.settings.changeEnd||'');return isFinite(a)&&isFinite(b)&&Date.now()>=a&&Date.now()<=b};
 const changeTxt=()=>{const a=S.settings.changeStart,b=S.settings.changeEnd;return a&&b?`${fmtDT(Date.parse(a))} ~ ${fmtDT(Date.parse(b))}`:''};
 // 참가팀 선생님이 지금 명단을 고칠 수 있나: 신청 기간 중이거나 변경 기간 중
-const teamCanEdit=()=>ui.admin||inChange();   // 참가팀 명단 수정은 '명단 변경 기간'에만
+// 신청 확인 탭에서는 관리자로 로그인해 있어도 참가팀과 똑같은 규칙을 따름 (관리자 수정은 관리자 화면에서)
+const asTeam=()=>!ui.admin||ui.tab==='mine';
+const teamCanEdit=()=>!asTeam()||inChange();   // 참가팀 명단 수정은 '명단 변경 기간'에만
 // 신청 마감 후(변경 기간 포함)에는 학교명·종별을 못 바꾸고 신청 취소도 못 함 → 대진표가 바뀌지 않음
-const teamLocked=()=>!ui.admin&&(deadlinePassed()||inChange());
+const teamLocked=()=>asTeam()&&(deadlinePassed()||inChange());
 const periodTxt=()=>{const a=S.settings.applyStart,b=S.settings.deadline;return a||b?`${a?fmtDT(Date.parse(a)):''} ~ ${b?fmtDT(Date.parse(b)):''}`:''};
 const divClosed=d=>!!S.brackets[d];
 function topBanners(){
@@ -1284,7 +1286,7 @@ function vMine(){
     if(!t){ui.mineId=null;return vMine()}
     if(ui.editId)return topBanners()+`<section class="panel"><h2>${esc(t.school)} 신청 수정</h2>${formHtml(t,ui.editPre)}</section>`;
     return topBanners()+`<section class="panel"><div class="sec-head"><div><h2>${esc(t.school)}</h2><p class="sub">이 화면을 닫으면 다시 비밀번호를 입력해야 해요.</p></div>
-      <div class="row"><button class="btn primary" data-act="xl-team" data-id="${t.id}">엑셀 다운로드</button>${teamCanEdit()?`<button class="btn" data-act="mine-edit">${teamLocked()?'명단 변경':'수정하기'}</button>`:''}${teamLocked()?'':'<button class="btn warn" data-act="mine-del">신청 취소</button>'}<button class="btn" data-act="mine-out">닫기</button></div></div>${ui.admin?'':teamCanEdit()?(teamLocked()?`<div class="banner" style="margin-top:8px">📝 명단 변경 기간이에요 (${changeTxt()}). 선수·담당 교사·연락처만 바꿀 수 있고, 학교명·종별 변경과 신청 취소는 안 돼요.</div>`:''):`<div class="banner" style="margin-top:8px">🔒 명단은 <b>명단 변경 기간</b>에만 바꿀 수 있어요.${changeTxt()?` 변경 기간: <b>${changeTxt()}</b>`:' 변경 기간은 관리자가 따로 안내해 드려요.'} 꼭 필요하면 관리자에게 연락하세요.</div>`}${rosterHtml(t)}</section>`;
+      <div class="row"><button class="btn primary" data-act="xl-team" data-id="${t.id}">엑셀 다운로드</button>${teamCanEdit()?`<button class="btn" data-act="mine-edit">${teamLocked()?'명단 변경':'수정하기'}</button>`:''}${teamLocked()?'':'<button class="btn warn" data-act="mine-del">신청 취소</button>'}<button class="btn" data-act="mine-out">닫기</button></div></div>${teamCanEdit()?(teamLocked()?`<div class="banner" style="margin-top:8px">📝 명단 변경 기간이에요 (${changeTxt()}). 선수·담당 교사·연락처만 바꿀 수 있고, 학교명·종별 변경과 신청 취소는 안 돼요.</div>`:''):`<div class="banner" style="margin-top:8px">🔒 명단은 <b>명단 변경 기간</b>에만 바꿀 수 있어요.${changeTxt()?` 변경 기간: <b>${changeTxt()}</b>`:' 변경 기간은 관리자가 따로 안내해 드려요.'} 꼭 필요하면 관리자에게 연락하세요.</div>`}${rosterHtml(t)}</section>`;
   }
   const locked=Date.now()<ui.lockUntil;
   return topBanners()+`<section class="panel"><div class="sec-head"><div><h2>신청 확인</h2><p class="sub">종별과 학교를 고르고, 신청할 때 정한 비밀번호를 입력하세요. 명단을 확인한 뒤 엑셀로 내려받을 수 있어요.</p></div></div>
@@ -2158,7 +2160,7 @@ async function submitApply(f){
   if(!old&&(divClosed(div)||(!ui.admin&&deadlinePassed())))return fail('이 종별은 신청이 마감되었어요.');
   if(!old&&!ui.admin&&notOpenYet())return fail('아직 신청 기간이 아니에요.');
   if(old&&old.div!==div&&divClosed(div))return fail('옮기려는 종별은 대진표가 이미 만들어졌어요.');
-  if(SERVER&&!ui.admin){err.textContent='보내는 중…';const team={div,school,teacher,phone,players};
+  if(SERVER&&(!ui.admin||(old&&ui.tab==='mine'))){err.textContent='보내는 중…';const team={div,school,teacher,phone,players};
     try{if(old){const r=await api('teamUpdate',{id:old.id,pw:ui.minePw,team,newPw:pw||undefined});if(pw)ui.minePw=pw;ui.mineFull=r.team;Object.assign(old,r.team);ui.editId=null;ui.editPre=null;toast('수정했어요');render();return}
       await api('teamCreate',{code:ui.applyCode||'',team,pw})}catch(x){return fail(x.message)}
     ui.div=div;ui.prefill=null;toast(`${school} 신청 완료! 비밀번호를 꼭 기억해 두세요.`);await pollNow();go('status');return}
