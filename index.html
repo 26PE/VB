@@ -790,6 +790,8 @@ function moveCourt(d,m,c){
   let i=seq[c].findIndex(y=>all[y]&&all[y].est>m.est);if(i<0)i=seq[c].length;seq[c].splice(i,0,k);scheduleAll();
 }
 // n팀을 M(2의 거듭제곱) + e팀으로 나눔. pre = 예선 e경기 후 M강, post = M강(1라운드) 후 2라운드에서 e팀 합류
+// 종별 진행 방식: 남중은 부전승 방식(안 되는 인원이면 예선 방식), 나머지는 예선 방식
+const divMode=d=>d==='MM'?'post':'pre';
 function planOf(n){let M=1;while(M*2<=n)M*=2;const e=n-M;return{M,e,postOk:e>0&&e<=M/2}}
 function genBracket(div,start,avgMin,courts,mode,empty){
   const ids=shuffle(S.teams.filter(t=>t.div===div).map(t=>t.id));
@@ -1705,7 +1707,8 @@ function readSched(){
 function openGen(all){
   const d=ui.bdiv,old=S.brackets[d];
   const n=S.teams.filter(t=>t.div===d).length,{M,e,postOk}=planOf(n),cur=old&&old.mode!=='plain'?old.mode:(postOk?'post':'pre');
-  const modeSel=e?`<p class="sub" style="margin:0">진행 방식: <b>예선 방식</b> · ${all?'팀 수에 맞춰 예선 후 본선 토너먼트':`예선 ${e}경기(${2*e}팀) → ${M}강`}</p>`:'';
+  const post=divMode(d)==='post'&&postOk;
+  const modeSel=all?`<p class="sub" style="margin:0">진행 방식: <b>남중은 부전승 방식</b>, 여중·여고·남고는 <b>예선 방식</b></p>`:e?`<p class="sub" style="margin:0">진행 방식: ${post?`<b>부전승 방식</b> · 1라운드 ${M/2}경기(${M}팀) → 2라운드 ${e}경기(부전승 ${e}팀 합류) → ${M/2}강`:`<b>예선 방식</b> · 예선 ${e}경기(${2*e}팀) → ${M}강`}</p>`:'';
   const _oldSel=false&&e?`<label class="f">진행 방식<select id="g-mode">
       <option value="post"${cur==='post'?' selected':''}${postOk?'':' disabled'}>라운드 방식 · 1라운드 ${M}강(${M/2}경기) → 2라운드 ${e}경기(남은 ${e}팀 합류) → ${M/2}강${postOk?'':' (이 인원에선 불가)'}</option>
       <option value="pre"${cur==='pre'?' selected':''}>예선 방식 · 예선 ${e}경기(${2*e}팀) → ${M}강</option></select></label>`:'';
@@ -1873,7 +1876,7 @@ const ACT={
     const all=!!t.dataset.all,made=[];
     for(const[d]of DIVS){if(!all&&d!==ui.bdiv)continue;const n=S.teams.filter(x=>x.div===d).length;if(n<2)continue;
       if(all&&S.brackets[d]&&S.brackets[d].matches.some(started))continue;
-      S.brackets[d]=genBracket(d,0,0,COURTS,'pre',true);made.push(DN[d])}
+      S.brackets[d]=genBracket(d,0,0,COURTS,divMode(d),true);made.push(DN[d])}
     if(!made.length){$('#g-err').textContent='추첨할 수 있는 종별이 없어요 (2팀 이상 필요).';return}
     replan();save();closeModal();toast(`${made.join(', ')} 빈 대진표를 만들었어요. 아래 학교 이름을 눌러 넣으세요.`);render()},
   'place-team':t=>{const d=ui.bdiv,br=S.brackets[d],tm=S.teams.find(x=>x.id===t.dataset.id);if(!br||!tm)return;
@@ -1889,7 +1892,7 @@ const ACT={
   'br-reset-pick':t=>{const k=t.dataset.k,ds=k==='all'?DIVS.map(x=>x[0]):[k],nm=k==='all'?'전체(여중·남중·여고·남고)':DN[k];
     askConfirm(`<b>${nm}</b> 대진표를 초기화하시겠습니까?<br><span class="sub" style="margin:0">넣은 학교, 경기 결과, 심판 배정이 지워지고 지금 참가 팀 수에 맞는 빈 대진표가 새로 만들어져요. 되돌릴 수 없어요.</span>`,'초기화',()=>{
       const done=[],skip=[];for(const d of ds){const n=S.teams.filter(x=>x.div===d).length;if(n<2){if(S.brackets[d]){delete S.brackets[d];done.push(DN[d])}else skip.push(DN[d]);continue}
-        const old=S.brackets[d];S.brackets[d]=genBracket(d,0,0,COURTS,'pre',true);done.push(DN[d])}
+        const old=S.brackets[d];S.brackets[d]=genBracket(d,0,0,COURTS,divMode(d),true);done.push(DN[d])}
       ui.swap=false;replan();save();toast(done.length?`${done.join(', ')} 대진표를 초기화했어요`:'초기화할 대진표가 없어요');render()})},
   'swap-toggle':()=>{ui.swap=!ui.swap;ui.sel=null;render()},
   'sel-cancel':()=>{ui.sel=null;render()},
