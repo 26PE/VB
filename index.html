@@ -462,7 +462,12 @@ async function hashPw(pw,salt){
   try{const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pw));return [...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('')}
   catch(e){let h=2166136261;for(const c of salt+':'+pw){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return 'f'+(h>>>0).toString(16)}
 }
-function save(){if(SERVER){if(ui.admin&&SV.token)adminPush();return}try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}pushShared()}
+// 지연·당김 표시 기준: 그날 첫 경기가 시작되기 전까지는 바뀐 시간표가 곧 기준(표시 없음)
+function startedDays(){const sd=new Set();for(const br of Object.values(S.brackets||{}))for(const m of br.matches)if(started(m)&&!m.bye){const t=m.actStart||m.est;if(t!=null)sd.add(dayIdx(t))}return sd}
+function syncPlan(){if(!S||!S.brackets)return;const sd=startedDays();
+  for(const br of Object.values(S.brackets))for(const m of br.matches){if(m.est==null||started(m))continue;
+    if(!sd.has(dayIdx(m.plan!=null?m.plan:m.est))&&!sd.has(dayIdx(m.est)))m.plan=m.est}}
+function save(){syncPlan();if(SERVER){if(ui.admin&&SV.token)adminPush();return}try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}pushShared()}
 /* ---------- 공유 저장소 (db) : 모든 사람이 같은 데이터를 봄 ---------- */
 let DB=null,dbReady=false,dbChain=Promise.resolve(),dbRO=false,pendingRender=false;
 const synced={core:null,teams:{},staff:{}};
@@ -707,7 +712,7 @@ function scheduleAll(){
   COURTS.forEach(c=>{if(!seq[c])seq[c]=[]});
   const have=new Set();for(const c of COURTS)seq[c]=seq[c].filter(k=>all[k]&&!have.has(k)&&(have.add(k),true));
   for(const x of prioList()){const k=x.d+':'+x.m.id;if(!have.has(k)){const c=COURTS.slice().sort((a,b)=>seq[a].length-seq[b].length)[0];seq[c].push(k);have.add(k)}}
-  const start0=W.length?W[0].s:now,free={},end={},ptr={};COURTS.forEach(c=>{free[c]=start0;ptr[c]=0});
+  const sdays=startedDays(),start0=W.length?W[0].s:now,free={},end={},ptr={};COURTS.forEach(c=>{free[c]=start0;ptr[c]=0});
   for(let g=0;g<5000;g++){
     let pick=null;
     for(const c of COURTS){const k=seq[c][ptr[c]];if(!k)continue;const m=all[k].m,fs=[m.fa,m.fb].filter(Boolean);
@@ -720,7 +725,10 @@ function scheduleAll(){
     if((m.wo||m.dead)&&!m.winner){m.est=pick.dep;m.estEnd=pick.dep;end[m.id]=pick.dep;continue}
     let st,en;
     if(m.actStart){st=m.actStart;en=m.actEnd||Math.max(m.actStart+avg,(now>m.actStart+avg&&now-m.actStart<6*3600000)?now:0)}
-    else{st=fitSlot(Math.max(free[pick.c],pick.dep),avg,W);en=st+avg}
+    else{st=fitSlot(Math.max(free[pick.c],pick.dep),avg,W);
+      // 그날 경기가 이미 시작된 뒤, 예상 시각이 지났는데 아직 시작 안 한 경기는 '지금'으로 밀림
+      if(st<now&&dayKey(st)===dayKey(now)&&sdays.has(dayIdx(st)))st=Math.ceil(now/60000)*60000;
+      en=st+avg}
     m.est=st;m.estEnd=en;end[m.id]=en;free[pick.c]=Math.max(free[pick.c],en+gap);
   }
 }
@@ -843,6 +851,7 @@ function rulesText(){const R=rules();return `${R.pts}점 선취(2점 차, 듀스
 function totals(m){return m.sets.reduce((t,s)=>[t[0]+s[0],t[1]+s[1]],[0,0])}
 function shiftHtml(m,short){
   if(m.winner||m.actStart||m.plan==null||m.est==null)return '';
+  const sd=startedDays();if(!sd.has(dayIdx(m.plan))&&!sd.has(dayIdx(m.est)))return '';   // 그날 경기가 시작된 뒤에만
   const d=Math.round((m.est-m.plan)/60000);
   if(Math.abs(d)<1)return '';
   const dd=dayIdx(m.est)-dayIdx(m.plan);if(dd)return dd>0?`<span class="shift late">▼${short?'다음날':'다음 날로 밀림'}</span>`:`<span class="shift early">▲${short?'전날':'전날로 당겨짐'}</span>`;
