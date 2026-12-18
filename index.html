@@ -467,6 +467,7 @@ function startedDays(){const sd=new Set();for(const br of Object.values(S.bracke
 function syncPlan(){if(!S||!S.brackets)return;const sd=startedDays();
   for(const br of Object.values(S.brackets))for(const m of br.matches){if(m.est==null||started(m))continue;
     if(!sd.has(dayIdx(m.plan!=null?m.plan:m.est))&&!sd.has(dayIdx(m.est)))m.plan=m.est}}
+function admEditDone(){const b=ui.admEditBack||'admin';ui.admEdit=false;ui.admEditBack=null;ui.mineId=null;ui.editId=null;ui.editPre=null;go(b)}
 function save(){syncPlan();if(SERVER){if(ui.admin&&SV.token)adminPush();return}try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}pushShared()}
 /* ---------- 공유 저장소 (db) : 모든 사람이 같은 데이터를 봄 ---------- */
 let DB=null,dbReady=false,dbChain=Promise.resolve(),dbRO=false,pendingRender=false;
@@ -942,7 +943,7 @@ const inChange=()=>{const a=Date.parse(S.settings.changeStart||''),b=Date.parse(
 const changeTxt=()=>{const a=S.settings.changeStart,b=S.settings.changeEnd;return a&&b?`${fmtDT(Date.parse(a))} ~ ${fmtDT(Date.parse(b))}`:''};
 // 참가팀 선생님이 지금 명단을 고칠 수 있나: 신청 기간 중이거나 변경 기간 중
 // 신청 확인 탭에서는 관리자로 로그인해 있어도 참가팀과 똑같은 규칙을 따름 (관리자 수정은 관리자 화면에서)
-const asTeam=()=>!ui.admin||ui.tab==='mine';
+const asTeam=()=>!ui.admin||(ui.tab==='mine'&&!ui.admEdit);   // 관리자가 [선수 수정]으로 들어오면 기간과 상관없이 수정
 const teamCanEdit=()=>!asTeam()||inChange();   // 참가팀 명단 수정은 '명단 변경 기간'에만
 // 신청 마감 후(변경 기간 포함)에는 학교명·종별을 못 바꾸고 신청 취소도 못 함 → 대진표가 바뀌지 않음
 const teamLocked=()=>asTeam()&&(deadlinePassed()||inChange());
@@ -1887,11 +1888,12 @@ function vAdmin(){
 function render(){
   try{document.body.classList.toggle('nohelp',S.settings.showHelp!==true)}catch(e){}
   scheduleAll();
+  if(ui.tab==='apply'&&!ui.admin)ui.tab='status';   // 참가 신청 끝: 탭은 관리자에게만 (늦은 추가 신청용)
   $('#title').textContent=S.settings.title;
-  $('#tabs').innerHTML=TABS.map(([k,n])=>`<button class="tab" data-act="tab" data-k="${k}" aria-current="${ui.tab===k?'page':'false'}">${n}${k==='admin'&&ui.admin?' ●':''}</button>`).join('');
+  $('#tabs').innerHTML=TABS.filter(([k])=>k!=='apply'||ui.admin).map(([k,n])=>`<button class="tab" data-act="tab" data-k="${k}" aria-current="${ui.tab===k?'page':'false'}">${n}${k==='admin'&&ui.admin?' ●':''}</button>`).join('');
   $('#main').className=ui.tab==='bracket'?'wide':'';
-  {const more=['mine','ref','admin'].includes(ui.tab);const it=(k,ic,n)=>`<button data-act="tab" data-k="${k}" aria-current="${ui.tab===k?'page':'false'}"><span class="bi">${ic}</span><span>${n}</span></button>`;
-   $('#bnav').innerHTML=it('bracket','🏆','대진표')+it('board','📺','현황판')+it('status','📋','참가 현황')+it('apply','📝','참가 신청')+`<button data-act="menu" aria-current="${more?'page':'false'}"><span class="bi">☰</span><span>${more?({mine:'신청 확인',ref:'심판·운영',admin:'관리자'})[ui.tab]:'더보기'}</span></button>`}
+  {const more=(ui.admin?['mine','ref','admin']:['mine','admin']).includes(ui.tab);const it=(k,ic,n)=>`<button data-act="tab" data-k="${k}" aria-current="${ui.tab===k?'page':'false'}"><span class="bi">${ic}</span><span>${n}</span></button>`;
+   $('#bnav').innerHTML=it('bracket','🏆','대진표')+it('board','📺','현황판')+it('status','📋','참가 현황')+(ui.admin?it('apply','📝','참가 신청'):it('ref','🧑‍⚖️','심판·운영'))+`<button data-act="menu" aria-current="${more?'page':'false'}"><span class="bi">☰</span><span>${more?({mine:'신청 확인',ref:'심판·운영',admin:'관리자'})[ui.tab]:'더보기'}</span></button>`}
   $('#main').innerHTML=({status:vStatus,apply:vApply,mine:vMine,bracket:vBracket,board:vBoard,ref:vRef,admin:vAdmin})[ui.tab]();
   fitBrackets();
 }
@@ -1905,7 +1907,7 @@ function fitBrackets(){
     if(n.scrollWidth>n.clientWidth+1){b.classList.add('two');b.style.fontSize='9px'}}
   for(const w of document.querySelectorAll('.bracket-wrap:not(.vwrap)')){const inner=w.firstElementChild;if(!inner)continue;inner.style.zoom='';const need=inner.scrollWidth,have=w.clientWidth;inner.style.zoom=need>have?String(Math.max(.8,(have-2)/need)):''}}
 window.addEventListener('resize',()=>{clearTimeout(window.__fitT);window.__fitT=setTimeout(fitBrackets,120)});
-function go(tab){ui.tab=tab;if(tab!=='bracket'){ui.swap=false;ui.sel=null}try{history.replaceState(null,'','#'+tab)}catch(e){}render();window.scrollTo(0,0)}
+function go(tab){if(tab!=='mine'&&ui.admEdit){ui.admEdit=false;ui.admEditBack=null;ui.mineId=null;ui.editId=null}ui.tab=tab;if(tab!=='bracket'){ui.swap=false;ui.sel=null}try{history.replaceState(null,'','#'+tab)}catch(e){}render();window.scrollTo(0,0)}
 
 /* ---------- modals ---------- */
 const MAXDAYS=4;
@@ -2095,8 +2097,8 @@ const ACT={
   'prow-del':t=>{const r=t.closest('.prow');r.querySelector('.p-name').value='';r.querySelector('.p-num').value='';r.querySelector('.p-grade').selectedIndex=0},
   'go-mine':()=>go('mine'),
   'mine-edit':()=>{if(!teamCanEdit()){toast('지금은 명단을 바꿀 수 없어요.');return}ui.editId=ui.mineId;ui.editPre=null;render()},
-  'edit-cancel':()=>{ui.editId=null;ui.editPre=null;render()},
-  'mine-out':()=>{ui.mineId=null;ui.editId=null;render()},
+  'edit-cancel':()=>{ui.editId=null;ui.editPre=null;if(ui.admEdit){admEditDone();return}render()},
+  'mine-out':()=>{ui.mineId=null;ui.editId=null;if(ui.admEdit){admEditDone();return}render()},
   'mine-del':()=>{const t=S.teams.find(x=>x.id===ui.mineId);if(teamLocked()){toast('신청이 마감되어 취소할 수 없어요. 관리자에게 연락하세요.');return}if(divClosed(t.div)){toast('대진표가 만들어져 취소할 수 없어요. 관리자에게 연락하세요.');return}
     if(SERVER&&!ui.admin){askConfirm(`${esc(t.school)}의 신청을 취소할까요? 명단도 함께 지워집니다.`,'신청 취소',async()=>{try{await api('teamDelete',{id:t.id,pw:ui.minePw})}catch(x){toast(x.message);return}ui.mineId=null;ui.mineFull=null;ui.minePw=null;toast('신청을 취소했어요');await pollNow();render()});return}
     askConfirm(`${esc(t.school)}의 신청을 취소할까요? 명단도 함께 지워집니다.`,'신청 취소',()=>{S.teams=S.teams.filter(x=>x.id!==t.id);ui.mineId=null;save();toast('신청을 취소했어요');render()})},
@@ -2226,7 +2228,8 @@ const ACT={
   'team-open':t=>{const tm=S.teams.find(x=>x.id===t.dataset.id);if(!tm)return;
     openModal(`<h3>${DN[tm.div]} · ${esc(tm.school)}</h3><p class="sub" style="margin:0">${esc(tm.teacher)} · ${esc(tm.phone)} · ${tm.players.length}명</p>${rosterHtml(tm)}
     <div class="pwbox"><b>비밀번호를 잊어버렸을 때</b><div class="row"><button class="btn small primary" data-act="team-tmp" data-id="${tm.id}">임시 비밀번호 만들기</button><span class="sub" style="margin:0">또는</span><input type="text" id="rp-${tm.id}" placeholder="새 비밀번호 직접 입력 (6자 이상)" style="max-width:230px"><button class="btn small" data-act="team-pw" data-id="${tm.id}">이걸로 바꾸기</button></div><p class="sub" style="margin:0" id="tmp-${tm.id}"></p></div>
-    <div class="row" style="justify-content:space-between"><div class="row"><button class="btn small" data-act="xl-team" data-id="${tm.id}">엑셀</button><button class="btn small warn" data-act="team-del" data-id="${tm.id}">팀 삭제</button></div><button class="btn" data-act="close">닫기</button></div>`)},
+    <div class="row" style="justify-content:space-between"><div class="row"><button class="btn small primary" data-act="team-edit" data-id="${tm.id}">선수 수정</button><button class="btn small" data-act="xl-team" data-id="${tm.id}">엑셀</button><button class="btn small warn" data-act="team-del" data-id="${tm.id}">팀 삭제</button></div><button class="btn" data-act="close">닫기</button></div>`)},
+  'team-edit':t=>{const tm=S.teams.find(x=>x.id===t.dataset.id);if(!tm||!ui.admin)return;closeModal();ui.admEditBack=ui.tab;ui.admEdit=true;ui.mineId=tm.id;ui.editId=tm.id;ui.editPre=null;go('mine')},
   'team-tmp':async t=>{const id=t.dataset.id,tm=S.teams.find(x=>x.id===id);if(!tm)return;
     const L='abcdefghjkmnpqrstuvwxyz',pw=Array.from({length:2},()=>L[Math.floor(Math.random()*L.length)]).join('')+String(1000+Math.floor(Math.random()*9000));if(SERVER)tm.newPw=pw;else{tm.salt=uid();tm.pwHash=await hashPw(pw,tm.salt)}save();
     const o=$('#tmp-'+id);if(o)o.innerHTML=`임시 비밀번호: <b style="font-size:20px;letter-spacing:2px;color:var(--ink)">${pw}</b> · 선생님께 알려 주고, [신청 확인]에서 새 비밀번호로 바꾸도록 안내하세요.`;toast(`${tm.school} 비밀번호를 바꿨어요`)},
@@ -2408,12 +2411,12 @@ async function submitApply(f){
   if(!old&&(divClosed(div)||(!ui.admin&&deadlinePassed())))return fail('이 종별은 신청이 마감되었어요.');
   if(!old&&!ui.admin&&notOpenYet())return fail('아직 신청 기간이 아니에요.');
   if(old&&old.div!==div&&divClosed(div))return fail('옮기려는 종별은 대진표가 이미 만들어졌어요.');
-  if(SERVER&&(!ui.admin||(old&&ui.tab==='mine'))){err.textContent='보내는 중…';const team={div,school,teacher,phone,players};
+  if(SERVER&&(!ui.admin||(old&&ui.tab==='mine'&&!ui.admEdit))){err.textContent='보내는 중…';const team={div,school,teacher,phone,players};
     try{if(old){const r=await api('teamUpdate',{id:old.id,pw:ui.minePw,team,newPw:pw||undefined});if(pw)ui.minePw=pw;ui.mineFull=r.team;Object.assign(old,r.team);ui.editId=null;ui.editPre=null;toast('수정했어요');render();return}
       await api('teamCreate',{code:ui.applyCode||'',team,pw})}catch(x){return fail(x.message)}
     ui.div=div;ui.prefill=null;toast(`${school} 신청 완료! 비밀번호를 꼭 기억해 두세요.`);await pollNow();go('status');return}
-  if(SERVER&&ui.admin&&old){Object.assign(old,{div,school,teacher,phone,players,updated:Date.now()});if(pw)old.newPw=pw;save();ui.editId=null;ui.editPre=null;toast('수정했어요');render();return}
-  if(old){Object.assign(old,{div,school,teacher,phone,players,updated:Date.now()});if(pw){old.salt=uid();old.pwHash=await hashPw(pw,old.salt)}save();ui.editId=null;ui.editPre=null;toast('수정했어요');render();return}
+  if(SERVER&&ui.admin&&old){Object.assign(old,{div,school,teacher,phone,players,updated:Date.now()});if(pw)old.newPw=pw;save();ui.editId=null;ui.editPre=null;toast('수정했어요');if(ui.admEdit){admEditDone();return}render();return}
+  if(old){Object.assign(old,{div,school,teacher,phone,players,updated:Date.now()});if(pw){old.salt=uid();old.pwHash=await hashPw(pw,old.salt)}save();ui.editId=null;ui.editPre=null;toast('수정했어요');if(ui.admEdit){admEditDone();return}render();return}
   const salt=uid();
   S.teams.push({id:uid(),div,school,teacher,phone,players,salt,pwHash:await hashPw(pw,salt),created:Date.now(),agreed:Date.now(),newPw:SERVER?pw:undefined});
   save();ui.div=div;ui.prefill=null;toast(`${school} 신청 완료! 비밀번호를 꼭 기억해 두세요.`);go('status');
