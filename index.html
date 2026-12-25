@@ -420,6 +420,7 @@ details.team[open] summary{margin-bottom:10px}
 .tpill.c0{background:var(--court-soft);color:var(--court)}.tpill.c1{background:var(--ball-soft);color:var(--ball-ink)}
 .tpill.live{border:1.5px solid var(--live)}.tpill.ready{border:1.5px solid var(--ball)}.tpill.done{color:var(--muted)}
 .tpill .vn{font-size:8px;opacity:.75}.tpill .dl{font-size:7px}
+.ffbox{display:grid;gap:6px;padding:8px 10px;border:1px dashed var(--line,#d6dbe3);border-radius:10px}.ffg{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:center}.ffg span{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 
 <header class="top">
@@ -463,7 +464,7 @@ async function hashPw(pw,salt){
   catch(e){let h=2166136261;for(const c of salt+':'+pw){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return 'f'+(h>>>0).toString(16)}
 }
 // 지연·당김 표시 기준: 그날 첫 경기가 시작되기 전까지는 바뀐 시간표가 곧 기준(표시 없음)
-function startedDays(){const sd=new Set();for(const br of Object.values(S.brackets||{}))for(const m of br.matches)if(started(m)&&!m.bye){const t=m.actStart||m.est;if(t!=null)sd.add(dayIdx(t))}return sd}
+function startedDays(){const sd=new Set();for(const br of Object.values(S.brackets||{}))for(const m of br.matches)if((m.actStart||(m.winner&&!m.ff))&&!m.bye){const t=m.actStart||m.est;if(t!=null)sd.add(dayIdx(t))}return sd}
 function syncPlan(){if(!S||!S.brackets)return;const sd=startedDays();
   for(const br of Object.values(S.brackets))for(const m of br.matches){if(m.est==null||started(m))continue;
     if(!sd.has(dayIdx(m.plan!=null?m.plan:m.est))&&!sd.has(dayIdx(m.est)))m.plan=m.est}}
@@ -656,6 +657,8 @@ const teamFull=id=>{const t=S.teams.find(x=>x.id===id);return t?t.school:'기권
 const teamName=id=>{const t=S.teams.find(x=>x.id===id);return t?shortSchool(t.school,t.div):'기권'};
 const alive=id=>S.teams.some(t=>t.id===id);
 const started=m=>!!(m.actStart||m.winner);
+const ffWin=m=>m&&m.ff?(m.ff.k==='몰수패'?'몰수승':'기권승'):'';   // 기권·몰수패로 끝난 경기
+const ffNote=(br,m)=>m.ff?`${slotLabel(br,m,m.ff.s).txt} ${m.ff.k}`:'';
 function winnerOf(m){return m?(m.winner||m.wo||null):null}
 function roundName(br,r){return (br.names&&br.names[r])||''}
 function resolve(br){
@@ -665,7 +668,8 @@ function resolve(br){
     m.a=m.ta?(gA?null:m.ta):winnerOf(fa);m.b=m.tb?(gB?null:m.tb):winnerOf(fb);
     m.goneA=gA;m.goneB=gB;m.dead=gA&&gB;
     m.wo=!m.winner&&gA!==gB?(gA?m.b:m.a)||null:null;
-    if(m.winner&&m.winner!==m.a&&m.winner!==m.b){m.winner=null;m.sets=[];m.sa=m.sb=0;m.actStart=m.actEnd=null}
+    if(m.winner&&m.winner!==m.a&&m.winner!==m.b){m.winner=null;m.sets=[];m.sa=m.sb=0;m.actStart=m.actEnd=null;delete m.ff}
+    if(m.ff&&!m.winner)delete m.ff;
   }
 }
 // 화면 배치: mirror = 양쪽에서 가운데로, single = 한쪽 방향
@@ -723,7 +727,7 @@ function scheduleAll(){
       if(!pick||(cand.ready&&!pick.ready)||(cand.ready===pick.ready&&cand.s<pick.s))pick=cand}
     if(!pick)break;
     const m=all[pick.k].m;ptr[pick.c]++;m.court=pick.c;
-    if((m.wo||m.dead)&&!m.winner){m.est=pick.dep;m.estEnd=pick.dep;end[m.id]=pick.dep;continue}
+    if(((m.wo||m.dead)&&!m.winner)||(m.ff&&!m.actStart)){m.est=pick.dep;m.estEnd=pick.dep;end[m.id]=pick.dep;continue}
     let st,en;
     if(m.actStart){st=m.actStart;en=m.actEnd||Math.max(m.actStart+avg,(now>m.actStart+avg&&now-m.actStart<6*3600000)?now:0)}
     else{st=fitSlot(Math.max(free[pick.c],pick.dep),avg,W);
@@ -1244,12 +1248,12 @@ function xStatus(wb){
 function xMatchRow(d,br,m){
   const A=slotLabel(br,m,'a').txt,B=slotLabel(br,m,'b').txt,live=isLive(m),done=!!m.winner;
   const sets=(m.sets||[]).map(s=>s[0]+':'+s[1]).join('  ');
-  const state=m.wo&&m.winner?'기권승':done?'종료':live?'경기 중':isReady(m)?'준비 중':'예정';
+  const state=m.ff?ffWin(m):m.wo&&m.winner?'기권승':done?'종료':live?'경기 중':isReady(m)?'준비 중':'예정';
   const wA=done&&m.winner===m.a,wB=done&&m.winner===m.b;
   const cs={5:{bold:wA,color:wA?XC.win:(done?XC.muted:XC.ink),fill:wA?XC.winBg:null},9:{bold:wB,color:wB?XC.win:(done?XC.muted:XC.ink),fill:wB?XC.winBg:null},
     7:{bold:true,size:13,color:live?XC.live:XC.ink},10:{bold:done||live,color:live?XC.live:done?XC.win:XC.muted,fill:live?XC.liveBg:null}};
   const t=m.actStart||m.est;
-  return{v:[m.no,roundName(br,m.r),dayName(t),fmtT(t),m.court,A,sets,(done||live)?`${m.sa} : ${m.sb}`:'vs',done?fmtT(m.actEnd):'',B,state],cs};
+  return{v:[m.no,roundName(br,m.r),dayName(t),fmtT(t),m.court,A,sets,(done||live)?`${m.sa} : ${m.sb}`:'vs',done&&m.actEnd?fmtT(m.actEnd):'',B,state],cs};
 }
 // 줄로 그리는 대진표(예시 모양) + 코트별 일정표 → 칸 그리드 명령(ops). 엑셀·한글 둘 다 이 ops로 그림.
 // ms: [{id,no,r,fa,fb,next,a:{t},b:{t}}]
@@ -1462,7 +1466,7 @@ function schoolPages(){
       const ms=br.matches.map(m=>({id:m.id,no:m.no,r:m.r,fa:m.fa,fb:m.fb,next:m.next,a:sl(m,'a'),b:sl(m,'b')}));
       for(const m of br.matches){if(m.bye||((m.wo||m.dead)&&!m.winner)||!m.est)continue;days.add(dayIdx(m.est));
         const ct=m.court||COURTS[0];(rows[ct]=rows[ct]||[]).push({est:m.est,ci:COURTS.indexOf(ct),time:fmtT(m.actStart||m.est),order:`${DN[d]}부 ${m.no}경기`,
-          vs:`${slotLabel(br,m,'a').txt} : ${slotLabel(br,m,'b').txt}`,note:m.winner?`${m.sa}:${m.sb}`:''})}
+          vs:`${slotLabel(br,m,'a').txt} : ${slotLabel(br,m,'b').txt}`,note:m.ff?ffWin(m):m.winner?`${m.sa}:${m.sb}`:''})}
       return{name:DN[d]+'부',ms}});
     for(const c in rows)rows[c].sort((a,b)=>a.est-b.est);
     const sd=schedCfg().days||[];
@@ -1557,6 +1561,7 @@ function bracketHtml(br,div){
     if(m.wo&&!m.winner)head=`<span>기권승</span>${tag}`;
     else if(isReady(m))head=`<span class="row" style="gap:5px"><span class="t-big">${tLabel(m.est)}</span><b style="color:var(--ball-ink)">준비</b></span>${tag}`;
     else if(live)head=`<span class="row" style="gap:5px" title="경기 중"><span class="dot"></span><span class="t-big">${tLabel(m.actStart)}~</span></span>${tag}`;
+    else if(m.ff)head=`<span>${ffWin(m)}</span>${tag}`;
     else if(m.winner)head=`<span title="종료"><span class="t-big" style="color:inherit">${tLabel(m.actEnd)}</span></span>${tag}`;
     else head=`<span class="row" style="gap:5px"><span class="t-big">${tLabel(m.est)}</span>${shiftHtml(m,true)}</span>${tag}`;
     const clk=!ui.swap;
@@ -1609,7 +1614,7 @@ function bracketTHtml(br,div){
     return `<div class="tbx${fl?' flash':''}${win?' win':''}${lose?' lose':''}${md?' md-'+md:''}${L.tbd?' tbd':''}${fin?' fin':''}${pick?' pick':''}${sel?' sel':''}" style="left:${cx-w/2}px;top:${y}px;width:${w}px"${act} title="${esc(L.txt)}"><span class="nm">${esc(txt)}</span></div>`};
   const dset=new Set(br.matches.filter(m=>!m.wo&&!m.dead&&m.est).map(m=>dayIdx(m.est))),oneDay=dset.size===1,TL=oneDay?fmtT:tLabel;
   const pill=(m,x,y)=>{const live=isLive(m),ci=Math.max(0,COURTS.indexOf(m.court))%2;
-    const t=m.wo&&!m.winner?'기권승':live?`<span class="dot" style="color:var(--live)"></span>${TL(m.actStart)}`:m.winner?TL(m.actEnd):TL(m.est);
+    const t=m.wo&&!m.winner?'기권승':live?`<span class="dot" style="color:var(--live)"></span>${TL(m.actStart)}`:m.ff?ffWin(m):m.winner?TL(m.actEnd):TL(m.est);
     const st=m.winner?' done':live?' live':isReady(m)?' ready':'';
     return `<div class="tpill c${ci}${st}" style="left:${x}px;top:${y}px"${ui.swap?'':` data-act="open-m" data-div="${div}" data-mid="${m.id}" role="button" tabindex="0"`} title="${m.no}경기 · ${esc(m.court)} · ${esc(roundName(br,m.r))}"><span class="vn">${m.no}</span>${t}</div>`};
   for(const m of br.matches){
@@ -1651,7 +1656,7 @@ function bracketVHtml(br,div){
     const sl=side=>{const L=slotLabel(br,m,side);const id=m[side];const win=m.winner&&m.winner===id;const sc=m.winner||m.actStart?(side==='a'?m.sa:m.sb):'';const md=medalOf(br,m,id),champ=md==='g';if(md)L.txt=MEDAL[md].e+' '+L.txt;
       const pick=ui.swap&&ui.admin&&m['t'+side]&&!started(m);const sel=ui.sel&&ui.sel.mid===m.id&&ui.sel.side===side;
       return `<div class="vsl${win?' win':''}${champ?' champ-s':''}${md?' md-'+md:''}${L.tbd?' tbd':''}${pick?' pick':''}${sel?' sel':''}"${pick?` data-act="swap" data-mid="${m.id}" data-side="${side}" role="button" tabindex="0"`:''}>${'<span class="nm">'+esc(L.txt)+'</span>'}${m.sets.length?`<span class="vp">${m.sets.map(st=>{const k=side==='a'?0:1;return `<i${st[k]>st[1-k]?' class="w"':''}>${st[k]}</i>`}).join('')}</span>`:''}<b>${sc}</b></div>`};
-    const t=m.wo&&!m.winner?'<b>기권승</b>':isReady(m)?`<b>${tLabel(m.est)}</b><b style="color:var(--ball-ink)">준비</b>`:live?`<span class="dot" style="color:var(--live)"></span><b>${tLabel(m.actStart)}</b>`:m.winner?`<b class="done">${tLabel(m.actEnd)}</b>`:`<b>${tLabel(m.est)}</b>${shiftHtml(m,true)}`;
+    const t=m.wo&&!m.winner?'<b>기권승</b>':isReady(m)?`<b>${tLabel(m.est)}</b><b style="color:var(--ball-ink)">준비</b>`:live?`<span class="dot" style="color:var(--live)"></span><b>${tLabel(m.actStart)}</b>`:m.ff?`<b class="done">${ffWin(m)}</b>`:m.winner?`<b class="done">${tLabel(m.actEnd)}</b>`:`<b>${tLabel(m.est)}</b>${shiftHtml(m,true)}`;
     const clk=!ui.swap;
     const stc=m.winner?' done':live?'':isReady(m)?' ready':(m.a&&m.b?' up':' up tbd2');
     let bx=x,bw=BW;if(rowCnt[P[m.id].col]===1&&(P[m.id].side==='C'||(par&&P[par.id]&&P[par.id].side==='C'))){bw=Math.min(W-RAIL,2*BW+G,200);bx=Math.max(RAIL,Math.min(W-bw,CX(m)-bw/2))}
@@ -1719,7 +1724,8 @@ function mcard(x){
   const cls=(side,L)=>L.tbd?' tbd':done?(m.winner===m[side]?' win':' lose'):'';
   const sets=m.sets.length?m.sets.map(s=>s.join('-')).join(' · '):'';
   let time;
-  if(done)time=`<span class="t-big">${fmtT(m.actEnd)}</span><span class="pill ok">종료</span>`;
+  if(m.ff)time=`<span class="pill ok">${ffWin(m)}</span><span class="sub" style="margin:0">${esc(ffNote(br,m))}</span>`;
+  else if(done)time=`<span class="t-big">${fmtT(m.actEnd)}</span><span class="pill ok">종료</span>`;
   else if(live)time=`<span class="t-big">${fmtT(m.actStart)}</span><span class="pill live"><span class="dot"></span>경기 중</span><span class="sub" style="margin:0">종료 예상 ${fmtT(m.estEnd)}</span>`;
   else if(isReady(m))time=`<span class="t-big">${fmtT(m.est)}</span><span class="pill draft">준비 중</span><span class="sub" style="margin:0">연습 후 시작 예정</span>`;
   else time=`<span class="t-big">${fmtT(m.est)}</span>${shiftHtml(m)}<span class="sub" style="margin:0">${dayName(m.est)} · ${fmtD(m.est)} 예상</span>`;
@@ -1739,7 +1745,7 @@ function vBoard(){
   const pend=list.filter(x=>!x.m.actStart&&!x.m.winner&&!isReady(x.m)).sort((a,b)=>a.m.est-b.m.est);
   const seen=new Set(),next=[],later=[];
   for(const x of pend){const k=ui.boardDiv==='all'?x.m.court:x.d+'|'+x.m.court;if(!seen.has(k)&&x.m.a&&x.m.b){seen.add(k);next.push(x)}else later.push(x)}
-  const done=list.filter(x=>x.m.winner).sort((a,b)=>b.m.actEnd-a.m.actEnd);
+  const done=list.filter(x=>x.m.winner).sort((a,b)=>(b.m.actEnd||b.m.est)-(a.m.actEnd||a.m.est));
   const col=(t,arr,pre,all)=>{const open=ui.open[t]||all,shown=open?arr:arr.slice(0,2),rest=all?0:arr.length-2;
     return `<div class="col"><h3>${pre}${t} <span class="cnt">${arr.length}</span></h3><div class="stack">${arr.length?shown.map(mcard).join(''):'<div class="empty">없음</div>'}${rest>0?`<button class="more" data-act="more" data-k="${t}">${open?'▲ 접기':`▼ ${rest}경기 더 보기`}</button>`:''}</div></div>`};
   const body=list.length?`<div class="board-cols">${col('경기 중',live,'<span class="dot" style="color:var(--live)"></span>',true)}${col('다음 경기',next,'')}${col('이후 경기',later,'')}${col('종료',done,'')}</div>`:`<div class="empty">아직 만들어진 대진표가 없어요. 대진표가 생기면 여기에 경기가 올라옵니다.</div>`;
@@ -1994,7 +2000,7 @@ function openRefView(div,mid){
   const br=S.brackets[div],m=byId(br,mid);ui.refModal=false;
   const live=isLive(m);
   const rows=roles().map(r=>`<div class="rv-row"><span class="role-tag">${esc(r.n)}</span><span>${refArr(m,r.k).map(id=>id?`<b class="${id===ui.refMe?'me':''}">${esc(staffName(id))}${id===ui.refMe?' (나)':''}</b>`:'<span class="sub" style="margin:0">미배정</span>').join(', ')}</span></div>`).join('');
-  openModal(`<div class="row" style="justify-content:space-between"><h3>${DN[div]} ${m.no}경기 · ${esc(roundName(br,m.r))} · ${esc(m.court)}</h3>${m.winner?'<span class="pill ok">종료</span>':live?'<span class="pill live"><span class="dot"></span>경기 중</span>':'<span class="pill wait">시작 전</span>'}</div>
+  openModal(`<div class="row" style="justify-content:space-between"><h3>${DN[div]} ${m.no}경기 · ${esc(roundName(br,m.r))} · ${esc(m.court)}</h3>${m.ff?`<span class="pill ok">${ffWin(m)}</span>`:m.winner?'<span class="pill ok">종료</span>':live?'<span class="pill live"><span class="dot"></span>경기 중</span>':'<span class="pill wait">시작 전</span>'}</div>
     <div class="meta"><span>${dayName(m.est)} 예상 <b class="t-big" style="font-size:18px">${fmtT(m.est)}</b> ${shiftHtml(m)}</span><span>${esc(slotLabel(br,m,'a').txt)} vs ${esc(slotLabel(br,m,'b').txt)}</span></div>
     <div class="rv">${rows}</div>${setRefHtml(m)}
     <div class="row" style="justify-content:flex-end">${ui.admin&&!m.winner?`<button class="btn" data-act="refs-open" data-div="${div}" data-mid="${mid}">✎ 교체</button>`:''}<button class="btn primary" data-act="close">닫기</button></div>`);
@@ -2030,11 +2036,11 @@ function openMatch(div,mid){
   const br=S.brackets[div],m=br.matches.find(x=>x.id===mid);schedule(br);
   const A=slotLabel(br,m,'a').txt,B=slotLabel(br,m,'b').txt,both=m.a&&m.b,live=isLive(m);
   const bo=Number(S.settings.bestOf)||3;
-  const head=`<div class="row" style="justify-content:space-between"><h3>${DN[div]} ${m.no}경기 · ${roundName(br,m.r)} · ${esc(m.court)}</h3>${m.winner?'<span class="pill ok">종료</span>':live?'<span class="pill live"><span class="dot"></span>경기 중</span>':'<span class="pill wait">시작 전</span>'}</div>
+  const head=`<div class="row" style="justify-content:space-between"><h3>${DN[div]} ${m.no}경기 · ${roundName(br,m.r)} · ${esc(m.court)}</h3>${m.ff?`<span class="pill ok">${ffWin(m)}</span>`:m.winner?'<span class="pill ok">종료</span>':live?'<span class="pill live"><span class="dot"></span>경기 중</span>':'<span class="pill wait">시작 전</span>'}</div>
     <div class="meta"><span>예상 시작 <b class="t-big" style="font-size:18px">${fmtT(m.est)}</b> ${shiftHtml(m)}</span>${m.actStart?`<span>실제 시작 <b>${fmtT(m.actStart)}</b></span>`:''}${m.actEnd?`<span>종료 <b>${fmtT(m.actEnd)}</b></span>`:''}</div>`;
   if(!ui.admin){
     openModal(head+`<div class="vs"><span class="${m.winner&&m.winner===m.a?'wn':''}">${esc(A)}</span><em class="big-score">${m.winner||live?m.sa+' : '+m.sb:'vs'}</em><span class="${m.winner&&m.winner===m.b?'wn':''}">${esc(B)}</span></div>
-      ${setTable(m)}${officialsHtml(m)}
+      ${m.ff?`<p class="sub" style="margin:0">${esc(ffNote(br,m))}으로 ${esc(teamName(m.winner))} ${ffWin(m)}</p>`:''}${setTable(m)}${officialsHtml(m)}
       <div class="hint"><span>결과 입력은 관리자만 할 수 있어요.</span><button class="btn small primary" data-act="to-admin">관리자 로그인</button></div>
       <div class="row" style="justify-content:flex-end"><button class="btn" data-act="close">닫기</button></div>`);return;
   }
@@ -2043,6 +2049,8 @@ function openMatch(div,mid){
   const defStart=m.actStart||(today?Date.now():m.est);
   let sets='';for(let k=0;k<bo;k++){const s=m.sets[k]||['',''];sets+=`<div class="setrow"><span>${k+1}세트</span><input type="number" id="s${k}a" min="0" max="99" value="${s[0]}" aria-label="${k+1}세트 ${esc(A)}"><span>:</span><input type="number" id="s${k}b" min="0" max="99" value="${s[1]}" aria-label="${k+1}세트 ${esc(B)}"></div>`}
   openModal(head+`<div class="vs"><span>${esc(A)}</span><em>vs</em><span>${esc(B)}</span></div>
+    ${m.ff?`<div class="banner">🏳 <b>${esc(ffNote(br,m))}</b> → ${esc(teamName(m.winner))} ${ffWin(m)}. 잘못 눌렀으면 [기록 지우기]를 누르세요.</div>`:
+      both&&!m.winner?`<div class="ffbox"><b>기권·몰수패</b><div class="ffg">${['a','b'].map(sd=>`<span>${esc(sd==='a'?A:B)}</span><button class="btn small warn" data-act="x-ff" data-side="${sd}" data-kind="기권" data-div="${div}" data-mid="${mid}">기권</button><button class="btn small warn" data-act="x-ff" data-side="${sd}" data-kind="몰수패" data-div="${div}" data-mid="${mid}">몰수패</button>`).join('')}</div></div>`:''}
     ${both?`<div style="display:grid;gap:6px">${sets}</div><p class="sub" style="margin:0">점수 규칙: ${rulesText()}. 세트가 끝날 때마다 끝난 세트까지 입력하고 [저장]을 누르세요. 한 팀이 ${Math.ceil(bo/2)}세트를 먼저 이기면 경기가 끝나고, 그 전까지는 경기 중으로 보여요.</p>`:'<p class="sub" style="margin:0">아직 두 팀이 정해지지 않았어요. 코트만 바꿀 수 있어요.</p>'}
     <div class="fields"><label class="f">실제 시작 시각<input type="time" id="x-start" value="${fmtT(defStart)}"></label><label class="f">종료 시각 (대회 당일이 아니면 직접 고쳐서 시험할 수 있어요)<input type="time" id="x-end" value="${fmtT(defEnd)}"></label>
       <label class="f">코트<select id="x-court">${COURTS.map(c=>`<option${c===m.court?' selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
@@ -2203,9 +2211,16 @@ const ACT={
     if(m.actStart&&m.actEnd<m.actStart)m.actStart=null;
     resolve(br);schedule(br);const auto=autoStartNext();save();closeModal();
     toast(`${m.no}경기 결과 저장 · ${esc(teamName(win))} 승`+(auto.length?` · ${auto.map(x=>`${DN[x.d]} ${x.m.no}경기 준비 중 (시작은 [경기 시작]으로)`).join(', ')}`:(before!=null&&nx&&!nx.actStart?` · 다음 경기 예상 ${fmtT(nx.est)}`:'')));render()},
+  'x-ff':t=>{const d=t.dataset.div,br=S.brackets[d],m=br.matches.find(x=>x.id===t.dataset.mid);if(!m||!m.a||!m.b||m.winner)return;
+    const s=t.dataset.side,k=t.dataset.kind,lose=slotLabel(br,m,s).txt,win=m[s==='a'?'b':'a'];
+    askConfirm(`<b>${esc(lose)}</b> ${k} 처리할까요?<br>${esc(teamName(win))} 승리로 기록되고 다음 경기로 올라가요.`,`${k} 처리`,()=>{
+      const need=Math.ceil((Number(S.settings.bestOf)||3)/2);
+      m.ff={s,k};m.winner=win;m.sets=[];m.sa=s==='a'?0:need;m.sb=s==='b'?0:need;
+      if(m.actStart)m.actEnd=Date.now();else m.actEnd=null;   // 시작 전이면 코트 시간을 쓰지 않음(뒤 경기 당겨짐)
+      resolve(br);schedule(br);autoStartNext();save();closeModal();toast(`${lose} ${k} 처리했어요`);render()})},
   'x-clear':t=>{const br=S.brackets[t.dataset.div],m=br.matches.find(x=>x.id===t.dataset.mid);const nx=nextOf(br,m);
     if(nx&&started(nx)){$('#x-err').textContent='다음 경기가 이미 시작되어 지울 수 없어요.';return}
-    m.sets=[];m.sa=m.sb=0;m.winner=null;m.actStart=m.actEnd=null;resolve(br);schedule(br);autoStartNext();save();closeModal();toast('기록을 지웠어요');render()},
+    delete m.ff;m.sets=[];m.sa=m.sb=0;m.winner=null;m.actStart=m.actEnd=null;resolve(br);schedule(br);autoStartNext();save();closeModal();toast('기록을 지웠어요');render()},
   'refs-open':t=>{ui.refSet=t.dataset.set?+t.dataset.set:0;openRefs(t.dataset.div,t.dataset.mid)},
   'ref-set':t=>{const l=$('#sr-later');if(l)ui.refLater=l.checked;ui.refSet=+t.dataset.k;openRefs(t.dataset.div,t.dataset.mid)},
   'sref-reset':t=>{const br=S.brackets[t.dataset.div],m=byId(br,t.dataset.mid);if(m.setRefs){delete m.setRefs[+t.dataset.k];if(!Object.keys(m.setRefs).length)delete m.setRefs}save();openRefs(t.dataset.div,t.dataset.mid);toast('기본 배정으로 되돌렸어요')},
