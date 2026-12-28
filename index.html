@@ -421,6 +421,7 @@ details.team[open] summary{margin-bottom:10px}
 .tpill.live{border:1.5px solid var(--live)}.tpill.ready{border:1.5px solid var(--ball)}.tpill.done{color:var(--muted)}
 .tpill .vn{font-size:8px;opacity:.75}.tpill .dl{font-size:7px}
 .ffbox{display:grid;gap:6px;padding:8px 10px;border:1px dashed var(--line,#d6dbe3);border-radius:10px}.ffg{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:center}.ffg span{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qr{display:grid;gap:4px;max-height:360px;overflow:auto}.qrow{display:grid;grid-template-columns:auto auto 1fr;gap:2px 8px;align-items:center;text-align:left;padding:7px 9px;border:1px solid var(--line,#e2e6ec);border-radius:9px;background:var(--card,#fff);font:inherit;cursor:pointer}.qrow .sub{grid-column:2/4;margin:0;font-size:12px}.qrow mark{background:#fde68a;border-radius:3px;padding:0 1px}
 </style>
 
 <header class="top">
@@ -1838,6 +1839,16 @@ function vRef(){
   }
   return topBanners()+`<section class="panel"><div class="sec-head"><div><h2>심판·운영</h2><p class="sub">경기마다 ${roles().map(r=>r.n+(r.c>1?' '+r.c+'명':'')).join(', ')}이 들어갑니다. 인원은 관리자 설정에서 바꿀 수 있어요.</p></div></div>${segH}${body}</section>`;
 }
+// 관리자 검색: 학생 이름·학교·배번·교사 이름 (띄어쓰기 무시)
+function admSearchHtml(q){
+  const n=x=>String(x==null?'':x).replace(/\s+/g,'').toLowerCase(),k=n(q);if(!k)return '';
+  const hl=t=>{t=String(t||'');const i=n(t).indexOf(k);if(i<0)return esc(t);let a=-1,b=-1,c=0;for(let j=0;j<t.length;j++){if(/\s/.test(t[j]))continue;if(c===i)a=j;if(c===i+k.length-1){b=j+1;break}c++}return a<0||b<0?esc(t):esc(t.slice(0,a))+'<mark>'+esc(t.slice(a,b))+'</mark>'+esc(t.slice(b))};
+  const out=[],num=/^\d+$/.test(k);
+  for(const[d]of DIVS)for(const t of S.teams.filter(x=>x.div===d)){const sm=n(t.school).includes(k);
+    (t.players||[]).forEach((p,i)=>{if(n(p.name).includes(k)||sm||(num&&n(p.num)===k))out.push(`<button class="qrow" data-act="team-open" data-id="${t.id}"><span class="pill">${DN[d]}</span><b>${hl(p.name)}</b><span>${hl(t.school)}</span><span class="sub">${p.grade?esc(p.grade)+'학년':''}${p.num?' · '+(num&&n(p.num)===k?'<mark>'+esc(p.num)+'</mark>':esc(p.num))+'번':''} · ${i+1}번째</span></button>`)});
+    if(n(t.teacher).includes(k))out.push(`<button class="qrow" data-act="team-open" data-id="${t.id}"><span class="pill">${DN[d]}</span><b>${hl(t.teacher)}</b><span>${esc(t.school)}</span><span class="sub">담당 교사</span></button>`)}
+  if(!out.length)return '<p class="sub" style="margin:6px 0 0">찾는 결과가 없어요.</p>';
+  return `<p class="sub" style="margin:6px 0">${out.length}명${out.length>80?' · 앞 80명만 보여요':''} · 누르면 그 학교 명단이 열려요</p>`+out.slice(0,80).join('')}
 function vAdmin(){
   if(!ui.admin){
     const setup=!S.settings.adminHash;
@@ -1850,6 +1861,7 @@ function vAdmin(){
   const st=S.settings;
   const teamsBy=`<div class="tcols">`+DIVS.map(([k,n])=>{const ts=S.teams.filter(t=>t.div===k);return `<div class="tcol"><h4>${n} <span class="cnt">${ts.length}</span></h4>`+(ts.length?`<div class="tlist">`+ts.map((t,i)=>`<button class="trow" data-act="team-open" data-id="${t.id}"><span class="rti">${i+1}</span><b>${esc(t.school)}</b><span class="rtt">${esc(t.teacher)}</span><span class="rtp">${esc(t.phone)}</span><span class="rtn">${t.players.length}명</span></button>`).join('')+`</div>`:'<p class="sub">신청 없음</p>')+`</div>`}).join('')+`</div>`;
   return topBanners()+`<div class="row" style="justify-content:space-between"><h2>관리자</h2><div class="row"><button class="btn" data-act="tab" data-k="board">경기 현황판에서 결과 입력</button><button class="btn" data-act="logout">로그아웃</button></div></div>
+  <section class="panel tight" style="margin-bottom:12px"><h3>🔍 선수·교사 검색</h3><input id="adm-q" type="search" placeholder="이름, 학교, 배번으로 찾기 (예: 김민, 가람중, 7)" value="${esc(ui.admQ||'')}" autocomplete="off" style="width:100%"><div id="adm-qr" class="qr">${admSearchHtml(ui.admQ)}</div></section>
   <div class="admin-top">
   <section class="panel tight"><div class="row" style="justify-content:space-between"><h3>대회 일정</h3><button class="btn small primary" data-act="sched-open">일정 설정</button></div>
     <div class="kv"><span>${esc(schedText())}</span><span>예상 종료 <b>${dayEnds()||'-'}</b></span></div>${overflowBanner()}</section>
@@ -2287,6 +2299,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!$('#modal').hidden){closeModal();return}
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('.mcard,.slot.pick,.mbox.clk,.tt-item,.mine-item')){e.preventDefault();e.target.click()}
 });
+document.addEventListener('input',e=>{if(e.target.id==='adm-q'){ui.admQ=e.target.value;const r=$('#adm-qr');if(r)r.innerHTML=admSearchHtml(ui.admQ)}});
 document.addEventListener('change',e=>{
   if(e.target.id==='e-exf'||e.target.id==='e-ext'){const c=$('#e-exon');if(c&&e.target.value)c.checked=true}
   if(e.target.classList&&e.target.classList.contains('g-date')){const l=$('#g-lab'+e.target.dataset.i);if(l)l.textContent=e.target.value?fmtD(Date.parse(e.target.value+'T12:00')):'안 함'}
